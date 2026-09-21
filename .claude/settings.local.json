@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Read(//tmp/**)",
-      "Bash(curl -s http://127.0.0.1:8000/api/v1/admin/rooms/occupancy-summary -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
-      "Bash(python -m json.tool)"
-    ]
-  }
-}
