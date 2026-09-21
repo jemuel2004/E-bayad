@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="ebayad-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="ebayad-shine" x1="16" y1="10" x2="40" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#ebayad-bg)"/>
+  <rect width="64" height="64" rx="16" fill="url(#ebayad-shine)"/>
+  <!-- House roof -->
+  <path d="M32 14L14 28h6v18h24V28h6L32 14z" fill="#fff" fill-opacity=".95"/>
+  <!-- Door -->
+  <rect x="28" y="34" width="8" height="12" rx="1.5" fill="#0f766e"/>
+  <!-- Payment coin -->
+  <circle cx="44" cy="42" r="10" fill="#ccfbf1"/>
+  <circle cx="44" cy="42" r="7.5" fill="none" stroke="#0d9488" stroke-width="1.5"/>
+  <path d="M42.2 38.2h3.2c1.2 0 2.1.8 2.1 1.9 0 1-.7 1.7-1.7 1.8l1.9 3.3h-2.1l-1.7-3h-.7v3h-2V38.2zm2 1.5h.9c.4 0 .7.3.7.6s-.3.6-.7.6h-.9v-1.2z" fill="#0f766e"/>
+</svg>
