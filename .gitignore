@@ -1,7 +1,10 @@
 # Backend
+
 backend/.venv/
 backend/__pycache__/
 backend/**/__pycache__/
+
+# Backend environment files
 backend/.env
 backend/.env.*
 !backend/.env.example
@@ -10,30 +13,44 @@ backend/.env.*
 backend/uploads/*
 !backend/uploads/.gitkeep
 
+
 # Frontend
+
 frontend/node_modules/
 frontend/dist/
+
+# Frontend environment files
 frontend/.env
 frontend/.env.*
 !frontend/.env.example
 
+
 # Database dumps / local database files
+
 *.sql
 *.sql.gz
 *.sqlite
 *.sqlite3
 
-# Startup script state/logs
+
+# Startup script state / logs
+
 .ebayad-run/
 
+
 # Logs
+
 *.log
 logs/
 
+
 # Editors / IDE
+
 .vscode/
 .idea/
 
-# OS
+
+# Operating system files
+
 .DS_Store
 Thumbs.db
