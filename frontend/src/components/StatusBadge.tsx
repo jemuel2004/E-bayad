@@ -43,6 +43,7 @@ const STATUS_ICONS: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
+  paid: "Fully Paid",
   partially_paid: "Partially Paid",
   partially_occupied: "Partially Occupied",
   submitted: "Submitted",
@@ -57,7 +58,7 @@ export function StatusBadge({ status }: { status: string }) {
   const label = STATUS_LABELS[status] ?? status;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize ${style}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium capitalize ${style}`}
     >
       {icon && <span aria-hidden="true">{icon}</span>}
       {label}

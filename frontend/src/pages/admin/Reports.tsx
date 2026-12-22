@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, BarChart3 } from "lucide-react";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { FadeIn } from "../../components/FadeIn";
@@ -54,11 +54,16 @@ export function Reports() {
     <div>
       <FadeIn>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">Reports</h1>
+          <div className="flex items-center gap-4">
+            <span className="inline-flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-md shadow-brand-900/15 sm:h-14 sm:w-14">
+              <BarChart3 className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.75} aria-hidden />
+            </span>
+            <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Reports</h1>
             <p className="mt-1 text-sm text-slate-500">
               Occupancy, collections, and reservation totals for your boarding house.
             </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -106,43 +111,14 @@ export function Reports() {
 
       {!loading && !error && report && (
         <div className="mt-6 space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              {
-                label: "Occupancy rate",
-                value: `${report.occupancy.occupancy_rate}%`,
-                detail: `${report.occupancy.current_occupants} / ${report.occupancy.total_capacity} slots`,
-              },
-              {
-                label: "Collection rate",
-                value: `${report.payments.collection_rate}%`,
-                detail: `${MONTHS[report.payments.month - 1]} ${report.payments.year}`,
-              },
-              {
-                label: "Active clients",
-                value: String(report.active_clients),
-                detail: "Currently assigned to rooms",
-              },
-              {
-                label: "Reservations (all)",
-                value: String(report.reservations.total),
-                detail: `${report.reservations.pending} pending`,
-              },
-            ].map((card, i) => (
-              <FadeIn key={card.label} delay={i * 60}>
-                <Card className="border-brand-100">
-                  <p className="text-sm text-slate-500">{card.label}</p>
-                  <p className="mt-2 font-display text-2xl font-bold text-ink">{card.value}</p>
-                  <p className="mt-1 text-xs text-slate-500">{card.detail}</p>
-                </Card>
-              </FadeIn>
-            ))}
-          </div>
-
           <div className="grid gap-4 lg:grid-cols-3">
             <FadeIn delay={100}>
               <Card className="h-full border-brand-100">
                 <h2 className="font-display text-lg font-semibold text-ink">Occupancy</h2>
+                <p className="mt-2 font-display text-3xl font-bold text-brand-700">{report.occupancy.occupancy_rate}%</p>
+                <p className="text-xs text-slate-500">
+                  {report.occupancy.current_occupants} of {report.occupancy.total_capacity} beds · {report.active_clients} active tenant{report.active_clients === 1 ? "" : "s"}
+                </p>
                 <dl className="mt-4 space-y-2 text-sm">
                   <Row label="Total rooms" value={report.occupancy.total_rooms} />
                   <Row label="Available" value={report.occupancy.available_rooms} />
@@ -163,6 +139,10 @@ export function Reports() {
             <FadeIn delay={140}>
               <Card className="h-full border-brand-100">
                 <h2 className="font-display text-lg font-semibold text-ink">Payments</h2>
+                <p className="mt-2 font-display text-3xl font-bold text-emerald-700">{report.payments.collection_rate}%</p>
+                <p className="text-xs text-slate-500">
+                  collected in {MONTHS[report.payments.month - 1]} {report.payments.year}
+                </p>
                 <dl className="mt-4 space-y-2 text-sm">
                   <Row label="Expected" value={formatCurrency(report.payments.total_expected)} />
                   <Row label="Collected" value={formatCurrency(report.payments.total_collected)} />
@@ -186,12 +166,13 @@ export function Reports() {
             <FadeIn delay={180}>
               <Card className="h-full border-brand-100">
                 <h2 className="font-display text-lg font-semibold text-ink">Reservations</h2>
+                <p className="mt-2 font-display text-3xl font-bold text-ink">{report.reservations.total}</p>
+                <p className="text-xs text-slate-500">{report.reservations.pending} waiting for review</p>
                 <dl className="mt-4 space-y-2 text-sm">
                   <Row label="Pending" value={report.reservations.pending} />
                   <Row label="Approved" value={report.reservations.approved} />
                   <Row label="Rejected" value={report.reservations.rejected} />
                   <Row label="Cancelled" value={report.reservations.cancelled} />
-                  <Row label="Total" value={report.reservations.total} />
                 </dl>
                 <Link
                   to="/admin/reservations"

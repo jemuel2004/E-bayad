@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import require_role
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.room import Room, RoomImage, RoomStatus
+from app.models.room import Room, RoomImage
 from app.models.user import User
 from app.schemas.occupancy import (
     OccupancySummaryCards,

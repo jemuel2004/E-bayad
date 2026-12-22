@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
+import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { PasswordInput } from "../../components/PasswordInput";
 import { useAuth } from "../../context/AuthContext";
 import { changePassword } from "../../services/authService";
 import { getAuthErrorMessage } from "../../utils/errorMessage";
 
 export function ChangePassword() {
-  const { user, markPasswordChanged } = useAuth();
+  const { user, isLoading, markPasswordChanged } = useAuth();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -16,6 +17,9 @@ export function ChangePassword() {
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  if (isLoading) {
+    return <LoadingSpinner label="Checking your session..." />;
+  }
   if (!user) {
     return <Navigate to="/login" replace />;
   }

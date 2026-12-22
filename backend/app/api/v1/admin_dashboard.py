@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.billing import BillingRecord, BillingStatus
 from app.models.client_profile import ClientProfile
 from app.models.notification import Notification
+from app.models.rent_payment import RentPaymentStatus, RentPaymentSubmission
 from app.models.reservation import Reservation, ReservationPayment, ReservationPaymentStatus, ReservationStatus
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.admin_dashboard import AdminDashboardSummary, DashboardAttentionItem
@@ -45,6 +46,12 @@ def get_admin_dashboard(
             ReservationPayment.status == ReservationPaymentStatus.submitted,
             Reservation.is_archived.is_(False),
         )
+        .count()
+    )
+
+    rent_to_verify = (
+        db.query(RentPaymentSubmission)
+        .filter(RentPaymentSubmission.status == RentPaymentStatus.submitted)
         .count()
     )
 
@@ -127,6 +134,17 @@ def get_admin_dashboard(
             )
         )
 
+    if rent_to_verify:
+        attention.append(
+            DashboardAttentionItem(
+                id=0,
+                kind="rent_payment",
+                title=f"{rent_to_verify} online rent payment{'s' if rent_to_verify != 1 else ''} to verify",
+                subtitle="Check the screenshot and reference number, then verify",
+                href="/admin/payments?tab=verify",
+            )
+        )
+
     if overdue_count:
         attention.append(
             DashboardAttentionItem(
@@ -141,6 +159,7 @@ def get_admin_dashboard(
     return AdminDashboardSummary(
         pending_reservations=pending_reservations,
         awaiting_proof_review=awaiting_proof,
+        rent_payments_to_verify=rent_to_verify,
         active_clients=active_clients,
         available_rooms=occupancy.available_rooms,
         occupancy_rate=occupancy_rate,

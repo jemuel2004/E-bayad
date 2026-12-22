@@ -35,7 +35,7 @@ class User(Base, TimestampMixin):
         back_populates="user", foreign_keys="Reservation.user_id"
     )
     notifications: Mapped[list["Notification"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
+        back_populates="user", cascade="all, delete-orphan", foreign_keys="Notification.user_id"
     )
     credential: Mapped["UserCredential | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"

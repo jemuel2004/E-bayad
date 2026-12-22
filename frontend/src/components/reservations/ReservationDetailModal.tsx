@@ -5,6 +5,7 @@ import type { AdminReservation } from "../../services/reservationService";
 import { ImagePreviewModal } from "../ImagePreviewModal";
 import { Modal } from "../Modal";
 import { StatusBadge } from "../StatusBadge";
+import { formatDateOnly, formatDateTime, formatPeso } from "../../utils/money";
 
 interface ReservationDetailModalProps {
   open: boolean;
@@ -49,12 +50,12 @@ export function ReservationDetailModal({ open, reservation, onClose }: Reservati
             </div>
             <div>
               <dt className="text-slate-500">Preferred Move-In Date</dt>
-              <dd className="text-slate-800">{reservation.move_in_date ?? "—"}</dd>
+              <dd className="text-slate-800">{formatDateOnly(reservation.move_in_date)}</dd>
             </div>
             <div>
               <dt className="text-slate-500">Reservation Date</dt>
               <dd className="text-slate-800">
-                {new Date(reservation.created_at).toLocaleDateString()}
+                {formatDateOnly(reservation.created_at)}
               </dd>
             </div>
           </dl>
@@ -70,7 +71,7 @@ export function ReservationDetailModal({ open, reservation, onClose }: Reservati
               </div>
               <div>
                 <dt className="text-slate-500">Submitted Amount</dt>
-                <dd className="text-slate-800">₱{Number(payment.amount).toLocaleString()}</dd>
+                <dd className="text-slate-800">{formatPeso(payment.amount)}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">Payment Method</dt>
@@ -83,7 +84,7 @@ export function ReservationDetailModal({ open, reservation, onClose }: Reservati
               <div>
                 <dt className="text-slate-500">Proof Submitted</dt>
                 <dd className="text-slate-800">
-                  {new Date(payment.proof_submitted_at).toLocaleString()}
+                  {formatDateTime(payment.proof_submitted_at)}
                 </dd>
               </div>
               <div>

@@ -15,6 +15,8 @@ interface PaymentProofFieldProps {
   onSelect: (file: File, previewUrl: string) => void;
   onError: (message: string) => void;
   onRemove: () => void;
+  /** Help text under the empty field. */
+  hint?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export function PaymentProofField({
   onSelect,
   onError,
   onRemove,
+  hint = "JPG, PNG, or WEBP, up to 5MB. Please upload your payment proof before submitting your reservation.",
 }: PaymentProofFieldProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -102,10 +105,7 @@ export function PaymentProofField({
 
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
       {!file && !error && (
-        <p className="mt-1 text-xs text-slate-500">
-          JPG, PNG, or WEBP, up to 5MB. Please upload your payment proof before submitting your
-          reservation.
-        </p>
+        <p className="mt-1 text-xs text-slate-500">{hint}</p>
       )}
     </div>
   );

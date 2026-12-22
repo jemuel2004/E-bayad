@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.user import UserPublic
 
@@ -14,3 +14,7 @@ class LinkGoogleRequest(BaseModel):
 
 class UnlinkGoogleRequest(BaseModel):
     current_password: str
+
+
+class AdminProfileUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)

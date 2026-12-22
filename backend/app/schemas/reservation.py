@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.billing import BillingStatus
 from app.models.reservation import ReservationPaymentStatus, ReservationStatus
 from app.schemas.room import RoomPublic
 from app.schemas.user import UserPublic
@@ -27,6 +28,9 @@ class ReservationPaymentPublic(BaseModel):
     proof_rejection_reason: str | None
     verified_by: int | None
     verified_at: datetime | None
+    # The amount the Admin actually received (may differ from `amount`,
+    # which is what the visitor said they paid).
+    recorded_amount: Decimal | None = None
 
 
 class ReservationPublic(BaseModel):
@@ -76,3 +80,32 @@ class PaginatedReservations(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class ApprovePaymentRequest(BaseModel):
+    amount_received: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    method: str | None = Field(default=None, max_length=50)
+    reference_number: str | None = Field(default=None, max_length=100)
+
+
+class AccountResult(BaseModel):
+    user_id: int
+    username: str
+    email: str
+    # True = a new account was made just now; False = they already had one.
+    created: bool
+    # sent | failed | not_configured | skipped (existing account, no email)
+    email_status: str
+    email_error: str | None = None
+    # Only returned when the login details could NOT be emailed, so the
+    # Admin can hand them over in person. Never stored or logged.
+    temporary_password: str | None = None
+
+
+class ApprovePaymentResponse(BaseModel):
+    reservation: ReservationAdminPublic
+    account: AccountResult
+    amount_received: Decimal
+    total_room_payment: Decimal
+    remaining_balance: Decimal
+    payment_status: BillingStatus

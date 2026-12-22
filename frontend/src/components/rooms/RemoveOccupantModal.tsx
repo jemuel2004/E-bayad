@@ -9,6 +9,7 @@ import {
   transferClient,
 } from "../../services/clientService";
 import { listRooms, type Room, type RoomOccupant } from "../../services/roomService";
+import { formatDateOnly, localTodayIso } from "../../utils/money";
 
 interface RemoveOccupantModalProps {
   open: boolean;
@@ -22,7 +23,7 @@ function formatCurrency(value: number): string {
   return `₱${value.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = localTodayIso;
 
 /**
  * Single modal for every way a Client leaves a room. "Transferred to
@@ -158,7 +159,7 @@ export function RemoveOccupantModal({
           </div>
           <div>
             <dt className="text-slate-500">Move-In Date</dt>
-            <dd className="text-slate-800">{occupant.move_in_date ?? "—"}</dd>
+            <dd className="text-slate-800">{formatDateOnly(occupant.move_in_date)}</dd>
           </div>
           <div>
             <dt className="text-slate-500">Rental Status</dt>

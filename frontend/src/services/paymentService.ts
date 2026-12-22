@@ -7,6 +7,23 @@ export interface RecordedBy {
   name: string;
 }
 
+export interface PaymentEdit {
+  id: number;
+  old_amount: string;
+  new_amount: string;
+  old_payment_date: string;
+  new_payment_date: string;
+  old_method: string | null;
+  new_method: string | null;
+  old_reference: string | null;
+  new_reference: string | null;
+  reason: string;
+  edited_by: RecordedBy | null;
+  created_at: string;
+}
+
+export type PaymentSource = "manual" | "online" | "down_payment" | "mark_paid";
+
 export interface PaymentTransaction {
   id: number;
   amount: string;
@@ -20,6 +37,8 @@ export interface PaymentTransaction {
   reversed_by_user_id: number | null;
   reversal_reason: string | null;
   created_at: string;
+  source: PaymentSource;
+  edits: PaymentEdit[];
 }
 
 export interface BillingRecordDetail {
@@ -37,9 +56,14 @@ export interface BillingRecordDetail {
 export interface ClientBillingHistory {
   client_id: number;
   client_name: string;
+  email: string;
   username: string;
   room_number: string | null;
   monthly_rent: string | null;
+  next_payment_date: string | null;
+  total_due: string;
+  total_paid: string;
+  remaining_balance: string;
   billing_records: BillingRecordDetail[];
 }
 
@@ -154,3 +178,29 @@ export async function generateBilling(
   );
   return response.data;
 }
+
+export interface EditPaymentInput {
+  amount: string;
+  payment_date: string;
+  method?: string | null;
+  reference_number?: string | null;
+  reason: string;
+}
+
+export async function editPayment(
+  transactionId: number,
+  input: EditPaymentInput,
+): Promise<PaymentTransaction> {
+  const { data } = await apiClient.patch<PaymentTransaction>(
+    `/admin/payments/transactions/${transactionId}`,
+    input,
+  );
+  return data;
+}
+
+export const PAYMENT_SOURCE_LABELS: Record<string, string> = {
+  down_payment: "Down payment",
+  online: "Online payment",
+  manual: "Recorded by admin",
+  mark_paid: "Marked as paid",
+};

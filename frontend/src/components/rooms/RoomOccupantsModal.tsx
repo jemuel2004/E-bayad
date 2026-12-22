@@ -1,7 +1,7 @@
-import { AlertTriangle, Eye, UserMinus } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { InlineActionBar, type RowAction } from "../InlineActionBar";
+import { ActionButton, RowActions } from "../ui/RowActions";
 import { LoadingSpinner } from "../LoadingSpinner";
 import { Modal } from "../Modal";
 import { StatusBadge } from "../StatusBadge";
@@ -12,6 +12,8 @@ import {
   type RoomOccupant,
   type RoomOccupantsResponse,
 } from "../../services/roomService";
+import { useToast } from "../../context/ToastContext";
+import { formatDateOnly } from "../../utils/money";
 
 interface RoomOccupantsModalProps {
   open: boolean;
@@ -28,6 +30,12 @@ export function RoomOccupantsModal({ open, roomId, onClose }: RoomOccupantsModal
   const [data, setData] = useState<RoomOccupantsResponse | null>(null);
   const [error, setError] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const toast = useToast();
+  useEffect(() => {
+    if (!successMessage) return;
+    toast.success(successMessage);
+    setSuccessMessage(null);
+  }, [successMessage, toast]);
   const [removeTarget, setRemoveTarget] = useState<RoomOccupant | null>(null);
 
   function load() {
@@ -48,28 +56,6 @@ export function RoomOccupantsModal({ open, roomId, onClose }: RoomOccupantsModal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, roomId]);
 
-  function actionsFor(occupant: RoomOccupant): RowAction[] {
-    return [
-      {
-        label: "View Profile",
-        icon: Eye,
-        onClick: () => {
-          onClose();
-          navigate("/admin/clients");
-        },
-      },
-      {
-        label: "Remove from Room",
-        icon: UserMinus,
-        variant: "danger",
-        onClick: () => {
-          setSuccessMessage(null);
-          setRemoveTarget(occupant);
-        },
-      },
-    ];
-  }
-
   return (
     <Modal open={open} onClose={onClose} title="Room Occupants" size="lg">
       {error && <p className="text-sm text-red-600">Unable to load this room's occupants.</p>}
@@ -78,11 +64,6 @@ export function RoomOccupantsModal({ open, roomId, onClose }: RoomOccupantsModal
 
       {!error && data && (
         <div className="space-y-5">
-          {successMessage && (
-            <div className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-              {successMessage}
-            </div>
-          )}
 
           <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-4">
             <div>
@@ -142,7 +123,7 @@ export function RoomOccupantsModal({ open, roomId, onClose }: RoomOccupantsModal
                         </p>
                       </td>
                       <td className="px-3 py-2 text-slate-600">
-                        {occupant.move_in_date ?? "—"}
+                        {formatDateOnly(occupant.move_in_date)}
                       </td>
                       <td className="px-3 py-2">
                         <StatusBadge status={occupant.rental_status} />
@@ -162,10 +143,25 @@ export function RoomOccupantsModal({ open, roomId, onClose }: RoomOccupantsModal
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        <InlineActionBar
-                          ariaLabel={`Actions for ${occupant.name}`}
-                          actions={actionsFor(occupant)}
-                        />
+                        <RowActions>
+                          <ActionButton
+                            onClick={() => {
+                              onClose();
+                              navigate(`/admin/clients?search=${encodeURIComponent(occupant.name)}`);
+                            }}
+                          >
+                            Profile
+                          </ActionButton>
+                          <ActionButton
+                            variant="danger"
+                            onClick={() => {
+                              setSuccessMessage(null);
+                              setRemoveTarget(occupant);
+                            }}
+                          >
+                            Move out
+                          </ActionButton>
+                        </RowActions>
                       </td>
                     </tr>
                   ))}

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_role
 from app.core.database import get_db
-from app.models.billing import BillingRecord, BillingStatus
+from app.models.billing import BillingRecord, BillingStatus, PaymentTransaction
 from app.models.client_profile import ClientProfile
 from app.models.notification import Notification
 from app.models.reservation import Reservation, ReservationStatus
@@ -13,12 +13,13 @@ from app.models.room import Room
 from app.models.user import User
 from app.schemas.client_dashboard import (
     ClientDashboardSummary,
+    ClientPaymentRecord,
     ClientSelfProfile,
     ClientSelfProfileUpdate,
     PaymentPublic,
 )
 from app.schemas.notification import NotificationListResponse, NotificationOut
-from app.services import billing_service
+from app.services import billing_service, rent_payment_service
 
 router = APIRouter(prefix="/client", tags=["client"])
 
@@ -62,7 +63,7 @@ def _get_own_billing_records(db: Session, user: User) -> list[BillingRecord]:
     return records
 
 
-def _payment_public(record: BillingRecord) -> PaymentPublic:
+def _payment_public(record: BillingRecord, pending: float = 0.0) -> PaymentPublic:
     paid = float(billing_service.paid_total(record))
     due = float(record.amount_due)
     paid_dates = [t.payment_date for t in record.transactions if not t.is_reversed]
@@ -82,7 +83,56 @@ def _payment_public(record: BillingRecord) -> PaymentPublic:
         paid_at=max(paid_dates) if paid_dates else None,
         billing_month=record.billing_month,
         billing_year=record.billing_year,
+        pending_amount=pending,
     )
+
+
+def _payment_records(db: Session, profile_id: int, limit: int) -> list[ClientPaymentRecord]:
+    rows = (
+        db.query(PaymentTransaction, BillingRecord)
+        .join(BillingRecord, BillingRecord.id == PaymentTransaction.billing_record_id)
+        .options(selectinload(PaymentTransaction.edits))
+        .filter(BillingRecord.client_profile_id == profile_id)
+        .order_by(PaymentTransaction.payment_date.desc(), PaymentTransaction.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        ClientPaymentRecord(
+            id=t.id,
+            amount=float(t.amount),
+            payment_date=t.payment_date,
+            method=t.method,
+            reference_number=t.reference_number,
+            source=t.source or "manual",
+            billing_month=b.billing_month,
+            billing_year=b.billing_year,
+            is_reversed=t.is_reversed,
+            reversal_reason=t.reversal_reason,
+            was_edited=bool(t.edits),
+        )
+        for t, b in rows
+    ]
+
+
+def _overall_status(total_due: float, total_paid: float) -> str:
+    if total_due <= 0:
+        return "none"
+    if total_due - total_paid <= 0:
+        return "paid"
+    return "partially_paid" if total_paid > 0 else "unpaid"
+
+
+@router.get("/payment-transactions", response_model=list[ClientPaymentRecord])
+def list_my_payment_transactions(
+    db: Session = Depends(get_db), user: User = Depends(require_role("client"))
+) -> list[ClientPaymentRecord]:
+    """Every payment recorded on the signed-in client's bills (their own
+    only - scoped by their profile, never by an id from the request)."""
+    profile = db.query(ClientProfile).filter(ClientProfile.user_id == user.id).one_or_none()
+    if profile is None:
+        return []
+    return _payment_records(db, profile.id, 200)
 
 
 @router.get("/dashboard", response_model=ClientDashboardSummary)
@@ -132,6 +182,10 @@ def get_dashboard_summary(
         .filter(Notification.user_id == user.id, Notification.is_read.is_(False))
         .count()
     )
+    today = date.today()
+    has_overdue = any(
+        r.due_date < today and billing_service.remaining_balance(r) > 0 for r in records
+    )
 
     return ClientDashboardSummary(
         assigned_room=assigned_room,
@@ -142,6 +196,10 @@ def get_dashboard_summary(
         remaining_balance=total_due - total_paid,
         next_payment_due_date=min(unpaid_due_dates) if unpaid_due_dates else None,
         unread_notifications=unread_notifications,
+        payment_status=_overall_status(total_due, total_paid),
+        has_overdue=has_overdue,
+        next_payment_date=profile.next_payment_date if profile else None,
+        recent_payments=_payment_records(db, profile.id, 5) if profile else [],
     )
 
 
@@ -149,7 +207,9 @@ def get_dashboard_summary(
 def list_my_payments(
     db: Session = Depends(get_db), user: User = Depends(require_role("client"))
 ) -> list[PaymentPublic]:
-    return [_payment_public(record) for record in _get_own_billing_records(db, user)]
+    records = _get_own_billing_records(db, user)
+    pending = rent_payment_service.pending_totals_by_bill(db, [r.id for r in records])
+    return [_payment_public(r, float(pending.get(r.id, 0))) for r in records]
 
 
 @router.get("/profile", response_model=ClientSelfProfile)

@@ -167,6 +167,29 @@ if ($checkExitCode -ne 0) {
 Write-Ok "Backend can authenticate and the configured database is reachable."
 
 # ---------------------------------------------------------------------------
+# Step 1c: bring the database schema up to date (alembic upgrade head)
+# ---------------------------------------------------------------------------
+# Idempotent: does nothing when already current. Without it, a database
+# imported from an older SQL dump is missing newer tables (messaging,
+# online rent payments, site settings) and those pages fail.
+Write-Step "Applying database migrations"
+Push-Location $BackendDir
+# Alembic logs to stderr; "Continue" keeps PowerShell from treating that
+# progress output as an error. Success is judged by the exit code alone.
+$previousPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $venvPython -m alembic upgrade head 2>&1 | ForEach-Object { Write-Host "    $_" }
+$migrateExitCode = $LASTEXITCODE
+$ErrorActionPreference = $previousPreference
+Pop-Location
+
+if ($migrateExitCode -ne 0) {
+    Write-Fail "Database migrations failed (see the messages above). Fix the error, then re-run this script."
+    exit 1
+}
+Write-Ok "Database schema is up to date."
+
+# ---------------------------------------------------------------------------
 # Step 2: FastAPI backend
 # ---------------------------------------------------------------------------
 Write-Step "Checking backend (port 8000)"

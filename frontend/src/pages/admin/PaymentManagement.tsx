@@ -1,25 +1,39 @@
+import { CalendarPlus, CreditCard, Inbox, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { FadeIn } from "../../components/FadeIn";
-import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { PageHeader } from "../../components/PageHeader";
 import { Pagination } from "../../components/Pagination";
+import { OnlinePaymentsPanel } from "../../components/payments/RentPaymentReview";
 import { ClientPaymentDetailModal } from "../../components/payments/ClientPaymentDetailModal";
 import { RecordPaymentModal } from "../../components/payments/RecordPaymentModal";
 import { StatusBadge } from "../../components/StatusBadge";
+import { ActionButton, RowActions } from "../../components/ui/RowActions";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
+import { formatDateOnly } from "../../utils/money";
 import {
+  generateBilling,
   getPaymentSummary,
   listPaymentAccounts,
   type BillingStatus,
   type PaymentAccount,
   type PaymentSummary,
 } from "../../services/paymentService";
+import { countPendingRentPayments, notifyRentPaymentsChanged } from "../../services/rentPaymentService";
+import { getApiErrorMessage } from "../../utils/errorMessage";
+import { useRowEffects } from "../../hooks/useRowEffects";
+import { useToast } from "../../context/ToastContext";
+import { TableSkeleton } from "../../components/ui/TableSkeleton";
 
 const PAGE_SIZE = 10;
 
 const STATUS_FILTERS: { label: string; value: BillingStatus | "all" }[] = [
   { label: "All", value: "all" },
-  { label: "Paid", value: "paid" },
+  { label: "Fully Paid", value: "paid" },
   { label: "Partially Paid", value: "partially_paid" },
   { label: "Unpaid", value: "unpaid" },
   { label: "Overdue", value: "overdue" },
@@ -51,6 +65,25 @@ export function PaymentManagement() {
   const [detailClientId, setDetailClientId] = useState<number | null>(null);
   const [quickPayTarget, setQuickPayTarget] = useState<PaymentAccount | null>(null);
 
+  const rows = useRowEffects<number>();
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "verify" ? "verify" : "accounts";
+  const [pendingCount, setPendingCount] = useState(0);
+  const [confirmGenerate, setConfirmGenerate] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [generateMessage, setGenerateMessage] = useState<string | null>(null);
+
+  function refreshPending() {
+    countPendingRentPayments()
+      .then(setPendingCount)
+      .catch(() => undefined);
+  }
+
+  useEffect(() => {
+    refreshPending();
+  }, []);
+
   const isCurrentMonth = month === today.getMonth() + 1 && year === today.getFullYear();
 
   function load() {
@@ -79,6 +112,13 @@ export function PaymentManagement() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, month, year, statusFilter]);
 
+  // Payments approved, recorded or corrected anywhere (another admin, an
+  // approved reservation, the tenant's online payment) update this page.
+  useLiveRefresh(["payments", "clients"], () => {
+    load();
+    refreshPending();
+  });
+
   // Search is client-driven typing - debounce-free but reset to page 1 and
   // refetch only on submit, not on every keystroke, avoiding redundant calls.
   function handleSearchSubmit(event: React.FormEvent) {
@@ -93,46 +133,121 @@ export function PaymentManagement() {
     setPage(1);
   }
 
+  const expected = summary ? Number(summary.total_expected_collection) : 0;
+  const collected = summary ? Number(summary.total_collected_this_month) : 0;
+  const collectionRate = expected > 0 ? Math.round((collected / expected) * 100) : 0;
+  const noBillsThisPeriod =
+    !isCurrentMonth && accounts !== null && accounts.length > 0 && accounts.every((a) => a.billing_record_id === null);
+  const periodLabel = `${MONTH_NAMES[month - 1]} ${year}`;
+
+  async function handleGenerate() {
+    setGenerating(true);
+    setGenerateMessage(null);
+    try {
+      const result = await generateBilling(month, year);
+      setGenerateMessage(
+        result.created
+          ? `Created ${result.created} bill${result.created === 1 ? "" : "s"} for ${periodLabel}. Tenants were notified.`
+          : `Every active tenant already has a bill for ${periodLabel}.`,
+      );
+      load();
+    } catch (err) {
+      setGenerateMessage(getApiErrorMessage(err, "Couldn't create the bills."));
+    } finally {
+      setGenerating(false);
+      setConfirmGenerate(false);
+    }
+  }
+
   return (
     <FadeIn>
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">Payment Management</h1>
+      <PageHeader
+        icon={CreditCard}
+        title="Payments"
+        description="Monthly rent for every tenant, and the online payments waiting for your check."
+      />
+
+      <div className="mb-5 flex gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-slate-200 sm:w-fit" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "accounts"}
+          onClick={() => setParams({}, { replace: true })}
+          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2 text-[0.95rem] font-semibold transition sm:flex-none ${tab === "accounts" ? "bg-brand-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+        >
+          <Wallet className="h-4 w-4" /> Rent accounts
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "verify"}
+          onClick={() => setParams({ tab: "verify" }, { replace: true })}
+          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-2 text-[0.95rem] font-semibold transition sm:flex-none ${tab === "verify" ? "bg-brand-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}
+        >
+          <Inbox className="h-4 w-4" /> Online payments
+          {pendingCount > 0 && (
+            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${tab === "verify" ? "bg-white text-brand-800" : "bg-rose-600 text-white"}`}>
+              {pendingCount}
+            </span>
+          )}
+        </button>
       </div>
 
+      {tab === "verify" ? (
+        <OnlinePaymentsPanel
+          onChanged={() => {
+            refreshPending();
+            notifyRentPaymentsChanged();
+            load();
+          }}
+        />
+      ) : (
+      <>
       {summary && (
-        <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Expected Collection</p>
-            <p className="mt-1 text-lg font-semibold text-slate-800">
-              {formatCurrency(summary.total_expected_collection)}
-            </p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Collected This Month</p>
-            <p className="mt-1 text-lg font-semibold text-emerald-700">
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          <Card className="p-5">
+            <p className="text-sm text-slate-500">Collected · {periodLabel}</p>
+            <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
               {formatCurrency(summary.total_collected_this_month)}
+              <span className="text-sm font-semibold text-slate-400"> of {formatCurrency(summary.total_expected_collection)}</span>
             </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+              <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-700 ease-out" style={{ width: `${Math.min(collectionRate, 100)}%` }} />
+            </div>
+            <p className="mt-1 text-xs text-slate-500">{collectionRate}% collected · {summary.paid_clients} paid</p>
           </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Outstanding Balance</p>
-            <p className="mt-1 text-lg font-semibold text-amber-700">
+          <Card className="p-5">
+            <p className="text-sm text-slate-500">Outstanding</p>
+            <p className="mt-1 font-display text-2xl font-bold text-amber-700">
               {formatCurrency(summary.outstanding_balance)}
             </p>
+            <p className="mt-1 text-xs text-slate-500">{summary.unpaid_clients} haven&apos;t paid yet</p>
           </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Overdue Accounts</p>
-            <p className="mt-1 text-lg font-semibold text-red-700">{summary.overdue_accounts}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Paid Clients</p>
-            <p className="mt-1 text-lg font-semibold text-emerald-700">{summary.paid_clients}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Unpaid Clients</p>
-            <p className="mt-1 text-lg font-semibold text-red-700">{summary.unpaid_clients}</p>
+          <Card className="p-5">
+            <p className="text-sm text-slate-500">Overdue accounts</p>
+            <p className={`mt-1 font-display text-2xl font-bold ${summary.overdue_accounts ? "text-rose-700" : "text-ink"}`}>
+              {summary.overdue_accounts}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">Reminders go out automatically</p>
           </Card>
         </div>
+      )}
+
+      {noBillsThisPeriod && (
+        <div className="mb-4 flex flex-col gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[0.95rem] text-amber-900">
+            No bills were created for {periodLabel}. If your tenants were living here that month, create them now.
+          </p>
+          <Button onClick={() => setConfirmGenerate(true)} className="flex-shrink-0">
+            <CalendarPlus size={16} /> Create bills for {MONTH_NAMES[month - 1]}
+          </Button>
+        </div>
+      )}
+      {generateMessage && (
+        <p className="mb-4 rounded-2xl bg-slate-50 px-4 py-3 text-[0.95rem] text-slate-700 ring-1 ring-slate-200" role="status">
+          {generateMessage}
+        </p>
       )}
 
       <Card className="mb-4 space-y-3">
@@ -216,7 +331,7 @@ export function PaymentManagement() {
         <EmptyState title="Unable to load payment data" description="Please try again shortly." />
       )}
 
-      {!error && accounts === null && <LoadingSpinner label="Loading payment accounts..." />}
+      {!error && accounts === null && <TableSkeleton label="Loading payment accounts…" />}
 
       {!error && accounts !== null && accounts.length === 0 && (
         <EmptyState
@@ -238,15 +353,15 @@ export function PaymentManagement() {
                   <th className="px-4 py-3">Paid</th>
                   <th className="px-4 py-3">Balance</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="hidden px-4 py-3 lg:table-cell">Last Payment</th>
+                  <th className="hidden px-4 py-3 2xl:table-cell">Last Payment</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {accounts.map((account) => (
-                  <tr key={account.client_id} className="transition-colors hover:bg-slate-50">
+                {accounts.map((account, index) => (
+                  <tr key={account.client_id} className={`transition-colors hover:bg-slate-50 ${rows.rowProps(account.client_id, index).className}`} style={rows.rowProps(account.client_id, index).style}>
                     <td className="px-4 py-3">
-                      <p className="font-medium text-slate-800">{account.client_name}</p>
+                      <p className="whitespace-nowrap font-medium text-slate-800">{account.client_name}</p>
                       <p className="text-xs text-slate-500">{account.username}</p>
                     </td>
                     <td className="hidden px-4 py-3 text-slate-600 sm:table-cell">
@@ -255,8 +370,8 @@ export function PaymentManagement() {
                     <td className="px-4 py-3 whitespace-nowrap text-slate-600">
                       {account.monthly_rent ? formatCurrency(account.monthly_rent) : "—"}
                     </td>
-                    <td className="hidden px-4 py-3 text-slate-600 md:table-cell">
-                      {account.due_date ?? "—"}
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-slate-600 md:table-cell">
+                      {formatDateOnly(account.due_date)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-slate-600">
                       {formatCurrency(account.amount_paid)}
@@ -271,28 +386,18 @@ export function PaymentManagement() {
                         <span className="text-xs text-slate-400">No bill this period</span>
                       )}
                     </td>
-                    <td className="hidden px-4 py-3 text-slate-600 lg:table-cell">
-                      {account.last_payment_date ?? "—"}
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-slate-600 2xl:table-cell">
+                      {formatDateOnly(account.last_payment_date)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex justify-end gap-3 text-sm">
-                        <button
-                          type="button"
-                          onClick={() => setDetailClientId(account.client_id)}
-                          className="text-brand-700 hover:underline"
-                        >
-                          View
-                        </button>
+                      <RowActions>
                         {account.billing_record_id && account.status !== "paid" && (
-                          <button
-                            type="button"
-                            onClick={() => setQuickPayTarget(account)}
-                            className="text-brand-700 hover:underline"
-                          >
-                            Record Payment
-                          </button>
+                          <ActionButton variant="primary" onClick={() => setQuickPayTarget(account)}>
+                            Record payment
+                          </ActionButton>
                         )}
-                      </div>
+                        <ActionButton onClick={() => setDetailClientId(account.client_id)}>Details</ActionButton>
+                      </RowActions>
                     </td>
                   </tr>
                 ))}
@@ -302,6 +407,19 @@ export function PaymentManagement() {
           <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
         </div>
       )}
+
+      </>
+      )}
+
+      <ConfirmDialog
+        open={confirmGenerate}
+        title={`Create bills for ${periodLabel}`}
+        message={`This creates a ${periodLabel} rent bill for every current tenant who had moved in by then (tenants who already have one are skipped). Each tenant is notified.`}
+        confirmLabel="Create bills"
+        isConfirming={generating}
+        onConfirm={() => void handleGenerate()}
+        onCancel={() => setConfirmGenerate(false)}
+      />
 
       <ClientPaymentDetailModal
         open={detailClientId !== null}
@@ -315,7 +433,12 @@ export function PaymentManagement() {
         billingId={quickPayTarget?.billing_record_id ?? null}
         remainingBalance={quickPayTarget?.remaining_balance ?? null}
         onClose={() => setQuickPayTarget(null)}
-        onRecorded={load}
+        onRecorded={() => {
+          const id = quickPayTarget?.client_id;
+          toast.success("Payment recorded", quickPayTarget ? `${quickPayTarget.client_name}'s balance was updated.` : undefined);
+          load();
+          if (id) rows.flash(id);
+        }}
       />
     </div>
     </FadeIn>

@@ -13,6 +13,23 @@ class RecordedByPublic(BaseModel):
     name: str
 
 
+class PaymentEditPublic(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    old_amount: Decimal
+    new_amount: Decimal
+    old_payment_date: date
+    new_payment_date: date
+    old_method: str | None
+    new_method: str | None
+    old_reference: str | None
+    new_reference: str | None
+    reason: str
+    edited_by: RecordedByPublic | None
+    created_at: datetime
+
+
 class PaymentTransactionPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -28,6 +45,8 @@ class PaymentTransactionPublic(BaseModel):
     reversed_by_user_id: int | None
     reversal_reason: str | None
     created_at: datetime
+    source: str = "manual"
+    edits: list[PaymentEditPublic] = []
 
 
 class BillingRecordDetail(BaseModel):
@@ -45,9 +64,16 @@ class BillingRecordDetail(BaseModel):
 class ClientBillingHistory(BaseModel):
     client_id: int
     client_name: str
+    email: str = ""
     username: str
     room_number: str | None
     monthly_rent: Decimal | None
+    next_payment_date: date | None = None
+    # Across every bill: total room payment billed, total paid (recorded,
+    # not reversed) and what is left.
+    total_due: Decimal = Decimal("0")
+    total_paid: Decimal = Decimal("0")
+    remaining_balance: Decimal = Decimal("0")
     billing_records: list[BillingRecordDetail]
 
 
@@ -102,3 +128,11 @@ class ReversePaymentRequest(BaseModel):
 
 class GenerateBillingResponse(BaseModel):
     created: int
+
+
+class EditPaymentRequest(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    payment_date: date
+    method: str | None = Field(default=None, max_length=50)
+    reference_number: str | None = Field(default=None, max_length=100)
+    reason: str = Field(min_length=1, max_length=500)

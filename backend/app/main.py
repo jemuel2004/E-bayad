@@ -1,5 +1,7 @@
+import asyncio
+import logging
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -16,8 +18,25 @@ from app.core.database import engine, wait_for_database
 from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import configure_logging
 from app.core.middleware import register_middleware
+from app.services.billing_jobs import run_billing_job_once
+from app.services.chat_realtime import hub
+# Imported for its side effect: registers the commit hooks that push
+# real-time updates and notifications to open browsers.
+from app.services import live_updates  # noqa: F401
 
 configure_logging()
+logger = logging.getLogger("ebayad")
+
+
+async def _billing_job_loop() -> None:
+    """Creates each month's bills on time and sends due-soon / overdue
+    notices (see app/services/billing_jobs.py). Runs shortly after startup,
+    then every BILLING_JOB_INTERVAL_MINUTES. Each run is idempotent."""
+    await asyncio.sleep(5)
+    interval = max(settings.billing_job_interval_minutes, 5) * 60
+    while True:
+        await asyncio.to_thread(run_billing_job_once)
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
@@ -28,7 +47,18 @@ async def lifespan(app: FastAPI):
     # The orchestration script (start-ebayad.ps1) is what actually waits
     # for MySQL *before* launching this process in the first place.
     wait_for_database()
-    yield
+    # Lets sync endpoints push chat events onto this event loop.
+    hub.bind_loop(asyncio.get_running_loop())
+    billing_task = (
+        asyncio.create_task(_billing_job_loop()) if settings.billing_jobs_enabled else None
+    )
+    try:
+        yield
+    finally:
+        if billing_task is not None:
+            billing_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await billing_task
 
 
 app = FastAPI(title="E-Bayad API", version="0.1.0", lifespan=lifespan)
@@ -43,6 +73,10 @@ os.makedirs(os.path.join(settings.upload_dir, "rooms"), exist_ok=True)
 os.makedirs(os.path.join(settings.upload_dir, "profiles"), exist_ok=True)
 os.makedirs(os.path.join(settings.upload_dir, "reservations"), exist_ok=True)
 os.makedirs(os.path.join(settings.upload_dir, "branding"), exist_ok=True)
+# Private uploads: rent payment screenshots and chat attachments are never
+# statically mounted - only served through authenticated / signed endpoints.
+os.makedirs(os.path.join(settings.upload_dir, "rent-payments"), exist_ok=True)
+os.makedirs(os.path.join(settings.upload_dir, "chat"), exist_ok=True)
 # Rooms and profile pictures are meant to be publicly visible, so they stay
 # on a plain static mount. Reservation payment-proof screenshots are NOT
 # mounted here - they are only ever served through the authenticated

@@ -1,223 +1,208 @@
+import {
+  BedDouble,
+  CalendarCheck,
+  ChevronRight,
+  CircleCheckBig,
+  CreditCard,
+  Inbox,
+  LayoutDashboard,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  Bell,
-  CalendarCheck,
-  CreditCard,
-  DoorOpen,
-  Users,
-} from "lucide-react";
+import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { FadeIn } from "../../components/FadeIn";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { PageHeader } from "../../components/PageHeader";
 import { useAuth } from "../../context/AuthContext";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import {
   getAdminDashboard,
   type AdminDashboardSummary,
 } from "../../services/adminDashboardService";
+import { CountUp } from "../../components/ui/CountUp";
 
-function formatCurrency(amount: string | number): string {
-  const n = typeof amount === "string" ? Number(amount) : amount;
-  return `₱${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function peso(amount: string | number): string {
+  return `₱${Number(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const quickLinks = [
-  { to: "/admin/reservations", label: "Reservations", icon: CalendarCheck, hint: "Review & approve" },
-  { to: "/admin/clients", label: "Clients", icon: Users, hint: "Manage tenants" },
-  { to: "/admin/rooms", label: "Rooms", icon: DoorOpen, hint: "Occupancy & listings" },
-  { to: "/admin/payments", label: "Payments", icon: CreditCard, hint: "Collect rent" },
-] as const;
+function greeting(): string {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+const KIND_ICONS: Record<string, LucideIcon> = {
+  reservation: CalendarCheck,
+  proof: CalendarCheck,
+  rent_payment: Inbox,
+  payment: CreditCard,
+};
+
+function StatCard({
+  to,
+  icon: Icon,
+  tone,
+  label,
+  value,
+  detail,
+  children,
+}: {
+  to: string;
+  icon: LucideIcon;
+  tone: string;
+  label: string;
+  value: React.ReactNode;
+  detail?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Link to={to} className="group block h-full rounded-3xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+      <Card className="relative h-full rounded-3xl border-slate-200/80 p-5 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-brand-200 group-hover:shadow-md">
+        <div className="flex items-center justify-between">
+          <span className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl ${tone}`}>
+            <Icon className="h-5 w-5" aria-hidden />
+          </span>
+          <ChevronRight className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" aria-hidden />
+        </div>
+        <p className="mt-4 text-[0.95rem] text-slate-500">{label}</p>
+        <p className="mt-0.5 font-display text-3xl font-bold tracking-tight text-ink">{value}</p>
+        {children}
+        {detail && <p className="mt-1.5 text-sm text-slate-500">{detail}</p>}
+      </Card>
+    </Link>
+  );
+}
 
 export function Dashboard() {
   const { user } = useAuth();
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [error, setError] = useState(false);
 
-  useEffect(() => {
+  function load() {
+    setError(false);
     getAdminDashboard()
       .then(setSummary)
       .catch(() => setError(true));
-  }, []);
+  }
+
+  useEffect(load, []);
+  // Figures stay current as payments, reservations and tenants change.
+  useLiveRefresh(["payments", "reservations", "clients", "rooms"], load);
+
+  const firstName = user?.name.split(" ")[0] ?? "";
+  const collectedPct =
+    summary && Number(summary.expected_this_month) > 0
+      ? Math.min(100, Math.round((Number(summary.collected_this_month) / Number(summary.expected_this_month)) * 100))
+      : 0;
 
   return (
     <div>
-      <FadeIn>
-        <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">
-          Welcome, {user?.name}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Here&apos;s what needs attention across E-Bayad right now.
-        </p>
-      </FadeIn>
+      <PageHeader
+        icon={LayoutDashboard}
+        title={`${greeting()}, ${firstName}`}
+        description="Here's what needs your attention today."
+      />
 
       {error && (
-        <FadeIn className="mt-6">
-          <Card>
-            <p className="text-sm text-red-600">Unable to load dashboard summary. Try refreshing.</p>
-          </Card>
-        </FadeIn>
+        <Card className="rounded-3xl">
+          <p className="text-rose-600">Couldn't load the dashboard.</p>
+          <Button className="mt-3" onClick={load}>Try again</Button>
+        </Card>
       )}
+      {!error && !summary && <LoadingSpinner label="Loading dashboard…" />}
 
-      {!error && !summary && (
-        <div className="mt-8">
-          <LoadingSpinner label="Loading dashboard..." />
-        </div>
-      )}
-
-      {!error && summary && (
+      {summary && (
         <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              {
-                label: "Pending Reservations",
-                value: String(summary.pending_reservations),
-                to: "/admin/reservations",
-                accent: "text-amber-700",
-              },
-              {
-                label: "Active Clients",
-                value: String(summary.active_clients),
-                to: "/admin/clients",
-                accent: "text-brand-700",
-              },
-              {
-                label: "Outstanding Payments",
-                value: formatCurrency(summary.outstanding_balance),
-                to: "/admin/payments",
-                accent: "text-rose-700",
-              },
-              {
-                label: "Available Rooms",
-                value: String(summary.available_rooms),
-                to: "/admin/rooms",
-                accent: "text-sky-700",
-              },
-            ].map((stat, index) => (
-              <FadeIn key={stat.label} delay={index * 70}>
-                <Link to={stat.to} className="block h-full">
-                  <Card className="h-full border-brand-100 transition-all duration-300 hover:-translate-y-1 hover:border-brand-300 hover:shadow-md">
-                    <p className="text-sm text-slate-500">{stat.label}</p>
-                    <p className={`mt-2 font-display text-2xl font-bold ${stat.accent}`}>
-                      {stat.value}
-                    </p>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
-                      View <ArrowRight size={12} />
-                    </span>
-                  </Card>
-                </Link>
-              </FadeIn>
-            ))}
-          </div>
-
-          <div className="mt-6 grid gap-4 lg:grid-cols-3">
-            <FadeIn delay={120} className="lg:col-span-2">
-              <Card className="border-brand-100">
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <h2 className="font-display text-lg font-semibold text-ink">Needs attention</h2>
-                  {summary.unread_notifications > 0 && (
-                    <Link
-                      to="/admin/notifications"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800 transition-colors hover:bg-brand-100"
-                    >
-                      <Bell size={14} />
-                      {summary.unread_notifications} unread
-                    </Link>
-                  )}
-                </div>
-
-                {summary.attention_items.length === 0 ? (
-                  <p className="text-sm text-slate-500">
-                    You&apos;re all caught up — nothing urgent right now.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-slate-100">
-                    {summary.attention_items.map((item, i) => (
-                      <li key={`${item.kind}-${item.id}-${i}`}>
-                        <Link
-                          to={item.href}
-                          className="group flex items-start justify-between gap-3 py-3 transition-colors hover:bg-brand-50/50"
-                        >
-                          <div>
-                            <p className="text-sm font-medium text-ink group-hover:text-brand-800">
-                              {item.title}
-                            </p>
-                            {item.subtitle && (
-                              <p className="mt-0.5 text-xs text-slate-500">{item.subtitle}</p>
-                            )}
-                          </div>
-                          <ArrowRight
-                            size={16}
-                            className="mt-0.5 flex-shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600"
-                          />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <FadeIn>
+              <StatCard
+                to="/admin/reservations"
+                icon={CalendarCheck}
+                tone="bg-amber-50 text-amber-600"
+                label="Reservations to review"
+                value={<CountUp value={summary.pending_reservations} />}
+                detail={
+                  summary.awaiting_proof_review
+                    ? `${summary.awaiting_proof_review} reservation fee${summary.awaiting_proof_review === 1 ? "" : "s"} to check`
+                    : "No reservation fees to check"
+                }
+              />
             </FadeIn>
-
+            <FadeIn delay={60}>
+              <StatCard
+                to="/admin/payments?tab=verify"
+                icon={Inbox}
+                tone="bg-violet-50 text-violet-600"
+                label="Online payments to verify"
+                value={<CountUp value={summary.rent_payments_to_verify} />}
+                detail="GCash, Maya and bank receipts"
+              />
+            </FadeIn>
+            <FadeIn delay={120}>
+              <StatCard
+                to="/admin/payments"
+                icon={CreditCard}
+                tone="bg-emerald-50 text-emerald-600"
+                label="Rent collected this month"
+                value={<CountUp value={Number(summary.collected_this_month)} format={peso} />}
+                detail={`of ${peso(summary.expected_this_month)} · ${summary.overdue_accounts} overdue`}
+              >
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-label={`${collectedPct}% collected`}>
+                  <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-1000 ease-out" style={{ width: `${collectedPct}%` }} />
+                </div>
+              </StatCard>
+            </FadeIn>
             <FadeIn delay={180}>
-              <Card className="border-brand-100">
-                <h2 className="mb-4 font-display text-lg font-semibold text-ink">This month</h2>
-                <dl className="space-y-3 text-sm">
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500">Expected</dt>
-                    <dd className="font-semibold text-ink">
-                      {formatCurrency(summary.expected_this_month)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500">Collected</dt>
-                    <dd className="font-semibold text-brand-700">
-                      {formatCurrency(summary.collected_this_month)}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500">Overdue accounts</dt>
-                    <dd className="font-semibold text-rose-700">{summary.overdue_accounts}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500">Occupancy</dt>
-                    <dd className="font-semibold text-ink">{summary.occupancy_rate}%</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500">Proofs to review</dt>
-                    <dd className="font-semibold text-amber-700">
-                      {summary.awaiting_proof_review}
-                    </dd>
-                  </div>
-                </dl>
-                <Link
-                  to="/admin/reports"
-                  className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:text-brand-800"
-                >
-                  Open reports <ArrowRight size={14} />
-                </Link>
-              </Card>
+              <StatCard
+                to="/admin/rooms"
+                icon={BedDouble}
+                tone="bg-sky-50 text-sky-600"
+                label="Occupancy"
+                value={<CountUp value={summary.occupancy_rate} format={(n) => `${Math.round(n)}%`} />}
+                detail={`${summary.active_clients} tenant${summary.active_clients === 1 ? "" : "s"} · ${summary.available_rooms} empty room${summary.available_rooms === 1 ? "" : "s"}`}
+              />
             </FadeIn>
           </div>
 
           <FadeIn delay={220} className="mt-6">
-            <h2 className="mb-3 font-display text-lg font-semibold text-ink">Quick actions</h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {quickLinks.map(({ to, label, icon: Icon, hint }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  className="group flex items-center gap-3 rounded-xl border border-brand-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
-                >
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700 transition-colors group-hover:bg-brand-100">
-                    <Icon size={20} strokeWidth={1.75} />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-semibold text-ink">{label}</span>
-                    <span className="text-xs text-slate-500">{hint}</span>
-                  </span>
-                </Link>
-              ))}
-            </div>
+            <Card className="rounded-3xl border-slate-200/80 p-0">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+                <h2 className="font-display text-lg font-semibold text-ink">Needs attention</h2>
+                {summary.unread_notifications > 0 && (
+                  <Link to="/admin/notifications" className="text-sm font-semibold text-brand-700 hover:underline">
+                    {summary.unread_notifications} unread notification{summary.unread_notifications === 1 ? "" : "s"}
+                  </Link>
+                )}
+              </div>
+              {summary.attention_items.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+                  <CircleCheckBig className="h-10 w-10 text-emerald-500" />
+                  <p className="font-display text-lg font-semibold text-ink">You're all caught up</p>
+                  <p className="text-[0.95rem] text-slate-500">Nothing urgent right now.</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {summary.attention_items.map((item, i) => {
+                    const Icon = KIND_ICONS[item.kind] ?? CalendarCheck;
+                    return (
+                      <li key={`${item.kind}-${item.id}-${i}`}>
+                        <Link to={item.href} className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-brand-50/40 sm:px-6">
+                          <span className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 group-hover:bg-brand-100 group-hover:text-brand-700">
+                            <Icon className="h-5 w-5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-semibold text-ink">{item.title}</span>
+                            {item.subtitle && <span className="block text-sm text-slate-500">{item.subtitle}</span>}
+                          </span>
+                          <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Card>
           </FadeIn>
         </>
       )}

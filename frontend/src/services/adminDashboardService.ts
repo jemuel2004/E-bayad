@@ -12,6 +12,7 @@ export interface DashboardAttentionItem {
 export interface AdminDashboardSummary {
   pending_reservations: number;
   awaiting_proof_review: number;
+  rent_payments_to_verify: number;
   active_clients: number;
   available_rooms: number;
   occupancy_rate: number;

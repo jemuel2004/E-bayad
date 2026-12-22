@@ -7,13 +7,19 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_role
 from app.core.database import get_db
-from app.models.billing import BillingRecord, BillingStatus, PaymentTransaction
+from app.models.billing import (
+    BillingRecord,
+    BillingStatus,
+    PaymentTransaction,
+    PaymentTransactionEdit,
+)
 from app.models.client_profile import ClientProfile
 from app.models.room import Room
 from app.models.user import User, UserRole
 from app.schemas.payment import (
     BillingRecordDetail,
     ClientBillingHistory,
+    EditPaymentRequest,
     GenerateBillingResponse,
     MarkAsPaidRequest,
     PaginatedPaymentAccounts,
@@ -48,10 +54,18 @@ def _to_billing_detail(record: BillingRecord) -> BillingRecordDetail:
     )
 
 
+_TRANSACTION_OPTIONS = (
+    selectinload(BillingRecord.transactions).selectinload(PaymentTransaction.recorded_by),
+    selectinload(BillingRecord.transactions)
+    .selectinload(PaymentTransaction.edits)
+    .selectinload(PaymentTransactionEdit.edited_by),
+)
+
+
 def _get_billing_record_or_404(db: Session, billing_id: int) -> BillingRecord:
     record = (
         db.query(BillingRecord)
-        .options(selectinload(BillingRecord.transactions).selectinload(PaymentTransaction.recorded_by))
+        .options(*_TRANSACTION_OPTIONS)
         .filter(BillingRecord.id == billing_id)
         .one_or_none()
     )
@@ -220,7 +234,7 @@ def get_client_billing_history(
 
     records = (
         db.query(BillingRecord)
-        .options(selectinload(BillingRecord.transactions).selectinload(PaymentTransaction.recorded_by))
+        .options(*_TRANSACTION_OPTIONS)
         .filter(BillingRecord.client_profile_id == profile.id)
         .order_by(BillingRecord.billing_year.desc(), BillingRecord.billing_month.desc())
         .all()
@@ -229,13 +243,20 @@ def get_client_billing_history(
         billing_service.recompute_status(record)
 
     room = db.get(Room, profile.assigned_room_id) if profile.assigned_room_id else None
+    total_due = sum((Decimal(str(r.amount_due)) for r in records), Decimal("0"))
+    total_paid = sum((billing_service.paid_total(r) for r in records), Decimal("0"))
 
     return ClientBillingHistory(
         client_id=user.id,
         client_name=user.name,
+        email=user.email,
         username=user.credential.username if user.credential else "",
         room_number=room.room_number if room else None,
         monthly_rent=profile.monthly_rent,
+        next_payment_date=profile.next_payment_date,
+        total_due=total_due,
+        total_paid=total_paid,
+        remaining_balance=max(total_due - total_paid, Decimal("0")),
         billing_records=[_to_billing_detail(r) for r in records],
     )
 
@@ -278,6 +299,44 @@ def mark_billing_as_paid(
     db.commit()
     db.refresh(transaction)
     return transaction
+
+
+@router.patch("/transactions/{transaction_id}", response_model=PaymentTransactionPublic)
+def edit_payment(
+    transaction_id: int,
+    payload: EditPaymentRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> PaymentTransactionPublic:
+    """Correct a recorded payment (e.g. the down payment actually received).
+    The old values are kept in its edit history; balance and status are
+    recalculated from every recorded payment on that bill."""
+    transaction = db.get(PaymentTransaction, transaction_id)
+    if transaction is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Payment not found.")
+    billing_service.edit_payment(
+        db,
+        admin,
+        transaction,
+        amount=payload.amount,
+        payment_date=payload.payment_date,
+        method=payload.method,
+        reference_number=payload.reference_number,
+        reason=payload.reason,
+        request=request,
+    )
+    db.commit()
+    fresh = (
+        db.query(PaymentTransaction)
+        .options(
+            selectinload(PaymentTransaction.recorded_by),
+            selectinload(PaymentTransaction.edits).selectinload(PaymentTransactionEdit.edited_by),
+        )
+        .filter(PaymentTransaction.id == transaction_id)
+        .one()
+    )
+    return PaymentTransactionPublic.model_validate(fresh)
 
 
 @router.post("/transactions/{transaction_id}/reverse", status_code=status.HTTP_204_NO_CONTENT)

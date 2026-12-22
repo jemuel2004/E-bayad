@@ -15,6 +15,22 @@ export interface Payment {
   paid_at: string | null;
   billing_month: number | null;
   billing_year: number | null;
+  /** Online payments sent by the client that the admin hasn't verified yet. */
+  pending_amount: number;
+}
+
+export interface ClientPaymentRecord {
+  id: number;
+  amount: number;
+  payment_date: string;
+  method: string | null;
+  reference_number: string | null;
+  source: string;
+  billing_month: number;
+  billing_year: number;
+  is_reversed: boolean;
+  reversal_reason: string | null;
+  was_edited: boolean;
 }
 
 export interface ClientDashboardSummary {
@@ -26,6 +42,12 @@ export interface ClientDashboardSummary {
   remaining_balance: number;
   next_payment_due_date: string | null;
   unread_notifications: number;
+  /** Overall: paid | partially_paid | unpaid | none (no bills yet). */
+  payment_status: "paid" | "partially_paid" | "unpaid" | "none";
+  has_overdue: boolean;
+  /** Set by the admin; null = not scheduled yet. */
+  next_payment_date: string | null;
+  recent_payments: ClientPaymentRecord[];
 }
 
 export interface ClientSelfProfile {
@@ -66,4 +88,9 @@ export async function updateMyProfile(
 ): Promise<ClientSelfProfile> {
   const response = await apiClient.patch<ClientSelfProfile>("/client/profile", body);
   return response.data;
+}
+
+export async function listMyPaymentTransactions(): Promise<ClientPaymentRecord[]> {
+  const { data } = await apiClient.get<ClientPaymentRecord[]>("/client/payment-transactions");
+  return data;
 }

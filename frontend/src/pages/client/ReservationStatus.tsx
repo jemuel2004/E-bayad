@@ -1,3 +1,4 @@
+import { CalendarCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/Button";
@@ -8,6 +9,7 @@ import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { StatusBadge } from "../../components/StatusBadge";
 import { ResubmitProofModal } from "../../components/reservations/ResubmitProofModal";
 import { listMyReservations, type Reservation } from "../../services/reservationService";
+import { formatDateOnly } from "../../utils/money";
 
 function formatCurrency(value: string): string {
   return `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
@@ -58,11 +60,16 @@ export function ReservationStatus() {
     <div>
       <FadeIn>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="font-display text-2xl font-bold text-ink">Reservation Status</h1>
+          <div className="flex items-center gap-4">
+            <span className="inline-flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 text-white shadow-md shadow-brand-900/15 sm:h-14 sm:w-14">
+              <CalendarCheck className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.75} aria-hidden />
+            </span>
+            <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">Reservations</h1>
             <p className="mt-1 text-sm text-slate-500">
               Track approvals, down payments, and proof of payment.
             </p>
+            </div>
           </div>
           <Link to="/rooms">
             <Button variant="secondary">Browse more rooms</Button>
@@ -82,7 +89,7 @@ export function ReservationStatus() {
                       : "Room no longer linked"}
                   </p>
                   <p className="mt-1 text-sm text-slate-500">
-                    Move-in: {reservation.move_in_date ?? "not specified"}
+                    Move-in: {reservation.move_in_date ? formatDateOnly(reservation.move_in_date) : "not specified"}
                   </p>
                   {reservation.notes && (
                     <p className="mt-1 text-sm text-slate-500">{reservation.notes}</p>
@@ -95,8 +102,14 @@ export function ReservationStatus() {
                 <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4 text-sm">
                   <span className="text-slate-500">Down payment</span>
                   <span className="font-medium text-slate-800">
-                    {formatCurrency(reservation.down_payment.amount)}
+                    {formatCurrency(reservation.down_payment.amount)} sent
                   </span>
+                  {reservation.down_payment.recorded_amount &&
+                    Number(reservation.down_payment.recorded_amount) !== Number(reservation.down_payment.amount) && (
+                      <span className="text-slate-500">
+                        · received {formatCurrency(reservation.down_payment.recorded_amount)}
+                      </span>
+                    )}
                   <StatusBadge status={reservation.down_payment.status} />
                 </div>
               )}

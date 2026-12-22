@@ -205,11 +205,13 @@ def change_password(
     log_action(db, user, "change_password_success", "user", user.id, request)
     db.commit()
 
-    # Force re-authentication after a password change: clear the refresh
-    # cookie so silent /auth/refresh calls stop working for this session.
-    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/v1/auth")
+    # Start a fresh session for this browser (it just proved the password).
+    # Previously the cookie was deleted while the app carried on, so a tenant
+    # who set their own password on first login was silently logged out on
+    # the next page refresh. Settings > Password still signs out on purpose.
+    _set_refresh_cookie(response, create_refresh_token(str(user.id), user.role.value))
 
-    return {"detail": "Password changed successfully. Please sign in again."}
+    return {"detail": "Password changed successfully."}
 
 
 @router.post("/refresh", response_model=TokenResponse)

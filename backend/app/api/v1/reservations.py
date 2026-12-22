@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
@@ -11,17 +12,17 @@ from app.models.reservation import Reservation
 from app.models.room import Room
 from app.models.user import User, UserRole
 from app.schemas.reservation import ReservationCreate, ReservationPublic
-from app.services import reservation_service
+from app.services import reservation_service, site_settings_service
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/reservations", tags=["reservations"])
 
 
 @router.get("/down-payment-amount")
-def get_down_payment_amount() -> dict[str, float]:
-    """Single source of truth for the required amount, so the frontend
-    never hardcodes ₱400 - it asks the backend."""
-    return {"amount": settings.reservation_down_payment_amount}
+def get_down_payment_amount(db: Session = Depends(get_db)) -> dict[str, float]:
+    """Single source of truth for the required amount (editable by the Admin
+    in Settings > Payment methods), so the frontend never hardcodes it."""
+    return {"amount": float(site_settings_service.get_reservation_fee(db))}
 
 
 @router.post("", response_model=ReservationPublic, status_code=status.HTTP_201_CREATED)
@@ -45,17 +46,33 @@ async def submit_down_payment(
     request: Request,
     method: str | None = Form(default=None),
     reference_number: str | None = Form(default=None),
+    amount: str | None = Form(default=None),
     file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> Reservation:
     reservation = reservation_service.get_own_reservation_or_404(db, user, reservation_id)
 
+    parsed_amount: Decimal | None = None
+    if amount not in (None, ""):
+        try:
+            parsed_amount = Decimal(amount).quantize(Decimal("0.01"))
+        except (InvalidOperation, ValueError):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Enter a valid amount.")
+
     file_bytes = await file.read() if file is not None else None
     content_type = file.content_type if file is not None else None
 
     reservation_service.submit_down_payment(
-        db, user, reservation, file_bytes, content_type, method, reference_number, request
+        db,
+        user,
+        reservation,
+        file_bytes,
+        content_type,
+        method,
+        reference_number,
+        request,
+        amount=parsed_amount,
     )
     db.commit()
     db.refresh(reservation)

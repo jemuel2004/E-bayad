@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
 from app.schemas.branding import BrandingOut
 from app.services import branding_service

@@ -3,20 +3,33 @@ import {
   CalendarCheck,
   CreditCard,
   DoorOpen,
-  KeyRound,
   LayoutDashboard,
-  Receipt,
-  UserCircle,
+  MessageCircle,
+  Settings,
 } from "lucide-react";
-import type { SidebarLink } from "../components/Sidebar";
+import type { SidebarSection } from "../components/Sidebar";
 
-export const clientNavLinks: SidebarLink[] = [
-  { to: "/client", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/client/room", label: "My Room", icon: DoorOpen },
-  { to: "/client/reservation-status", label: "Reservation Status", icon: CalendarCheck },
-  { to: "/client/payments", label: "My Payments", icon: CreditCard },
-  { to: "/client/payment-history", label: "Payment History", icon: Receipt },
-  { to: "/client/notifications", label: "Notifications", icon: Bell },
-  { to: "/client/profile", label: "Profile", icon: UserCircle },
-  { to: "/client/change-password", label: "Change Password", icon: KeyRound },
+export const clientNavSections: SidebarSection[] = [
+  {
+    links: [{ to: "/client", label: "Dashboard", icon: LayoutDashboard, end: true }],
+  },
+  {
+    label: "My stay",
+    links: [
+      { to: "/client/room", label: "My Room", icon: DoorOpen },
+      { to: "/client/payments", label: "Payments", icon: CreditCard },
+      { to: "/client/reservation-status", label: "Reservations", icon: CalendarCheck },
+    ],
+  },
+  {
+    label: "Communicate",
+    links: [
+      { to: "/client/messages", label: "Messages", icon: MessageCircle, badgeKey: "messages" },
+      { to: "/client/notifications", label: "Notifications", icon: Bell },
+    ],
+  },
+  {
+    label: "Account",
+    links: [{ to: "/client/settings", label: "Settings", icon: Settings }],
+  },
 ];

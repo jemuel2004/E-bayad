@@ -17,6 +17,8 @@ export interface ReservationPayment {
   proof_rejection_reason: string | null;
   verified_by: number | null;
   verified_at: string | null;
+  /** What the admin actually received (null until approved). */
+  recorded_amount: string | null;
 }
 
 export interface Reservation {
@@ -69,9 +71,10 @@ export async function createReservation(
 
 export async function submitDownPayment(
   reservationId: number,
-  input: { method?: string; referenceNumber?: string; file?: File }
+  input: { amount?: string; method?: string; referenceNumber?: string; file?: File }
 ): Promise<Reservation> {
   const formData = new FormData();
+  if (input.amount) formData.append("amount", input.amount);
   if (input.method) formData.append("method", input.method);
   if (input.referenceNumber) formData.append("reference_number", input.referenceNumber);
   if (input.file) formData.append("file", input.file);
@@ -210,4 +213,35 @@ export async function reactivateReservation(reservationId: number): Promise<Admi
     `/admin/reservations/${reservationId}/reactivate`
   );
   return response.data;
+}
+
+export interface ApprovalAccount {
+  user_id: number;
+  username: string;
+  email: string;
+  created: boolean;
+  email_status: "sent" | "failed" | "not_configured" | "skipped";
+  email_error: string | null;
+  temporary_password: string | null;
+}
+
+export interface ApprovePaymentResult {
+  reservation: AdminReservation;
+  account: ApprovalAccount;
+  amount_received: string;
+  total_room_payment: string;
+  remaining_balance: string;
+  payment_status: "unpaid" | "partially_paid" | "paid" | "overdue";
+}
+
+export async function approveReservationPayment(
+  reservationId: number,
+  body: { amount_received: string; method?: string | null; reference_number?: string | null },
+): Promise<ApprovePaymentResult> {
+  const { data } = await apiClient.post<ApprovePaymentResult>(
+    `/admin/reservations/${reservationId}/approve-payment`,
+    body,
+    { timeout: 45_000 },
+  );
+  return data;
 }

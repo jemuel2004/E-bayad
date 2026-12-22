@@ -89,8 +89,26 @@ class ReservationPayment(Base, TimestampMixin):
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     proof_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The real payment recorded against the client's first room bill when
+    # the Admin approved this down payment (with the amount the Admin
+    # actually received, which may differ from what the visitor typed).
+    payment_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_transactions.id", ondelete="SET NULL"), nullable=True
+    )
 
     reservation: Mapped["Reservation"] = relationship(back_populates="down_payment")
+    transaction: Mapped["PaymentTransaction | None"] = relationship(
+        foreign_keys=[payment_transaction_id]
+    )
+
+    @property
+    def recorded_amount(self):
+        """What the Admin actually recorded as received (None until the
+        payment is approved, or if that payment was later reversed)."""
+        transaction = self.transaction
+        if transaction is None or transaction.is_reversed:
+            return None
+        return transaction.amount
 
     @property
     def proof_submitted_at(self) -> datetime:

@@ -36,6 +36,9 @@ class ClientProfile(Base, TimestampMixin):
     # (no per-stay history table exists here, same as elsewhere in this app).
     move_out_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     removal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set by the Admin and shown on the client's dashboard. NULL = not
+    # scheduled yet (the dashboard says so instead of guessing a date).
+    next_payment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="client_profile", foreign_keys=[user_id])
     assigned_room: Mapped["Room | None"] = relationship(foreign_keys=[assigned_room_id])

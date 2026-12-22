@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from "axios";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 // The origin (no /api/v1 suffix) that uploaded files (e.g. /uploads/rooms/...) are served from.
 export const API_ORIGIN = API_BASE_URL.replace("/api/v1", "");
@@ -10,6 +10,10 @@ let onUnauthorized: (() => void) | null = null;
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
 }
 
 export function setUnauthorizedHandler(handler: () => void) {
@@ -35,6 +39,20 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 });
 
 let refreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Returns a fresh access token (refreshing once, shared between concurrent
+ * callers). Used by the chat WebSocket, which can't go through the axios
+ * 401-retry interceptor.
+ */
+export async function getFreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
 
 async function refreshAccessToken(): Promise<string | null> {
   try {

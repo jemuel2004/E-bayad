@@ -8,24 +8,28 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import require_role
 from app.core.database import get_db
 from app.models.credential import UserCredential
+from app.models.billing import BillingRecord
 from app.models.reservation import Reservation, ReservationPayment, ReservationStatus
 from app.models.room import Room
 from app.models.user import User
 from app.schemas.reservation import (
+    AccountResult,
+    ApprovePaymentRequest,
+    ApprovePaymentResponse,
     PaginatedReservations,
     RejectProofRequest,
     RejectReservationRequest,
     ReservationAdminPublic,
     ReservationDeletionCheck,
 )
-from app.services import reservation_service
+from app.services import billing_service, client_account_service, reservation_service
 
 router = APIRouter(prefix="/admin/reservations", tags=["admin-reservations"])
 
 _LOAD_OPTIONS = (
     selectinload(Reservation.room).selectinload(Room.images),
     selectinload(Reservation.user).selectinload(User.credential),
-    selectinload(Reservation.down_payment),
+    selectinload(Reservation.down_payment).selectinload(ReservationPayment.transaction),
 )
 
 
@@ -100,6 +104,63 @@ def get_reservation(
     _admin: User = Depends(require_role("admin")),
 ) -> Reservation:
     return _get_reservation_or_404(db, reservation_id)
+
+
+@router.post("/{reservation_id}/approve-payment", response_model=ApprovePaymentResponse)
+def approve_payment(
+    reservation_id: int,
+    payload: ApprovePaymentRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> ApprovePaymentResponse:
+    """One click for the Admin: confirm the down payment actually received,
+    approve the reservation, create the client's account and email their
+    login details. The database work is all-or-nothing; the email is sent
+    after it is saved, so an email problem never undoes or duplicates the
+    account (the Admin can resend from Clients)."""
+    reservation = _get_reservation_or_404(db, reservation_id)
+    approval = reservation_service.approve_with_payment(
+        db,
+        admin,
+        reservation,
+        amount_received=payload.amount_received,
+        method=payload.method,
+        reference_number=payload.reference_number,
+        request=request,
+    )
+    db.commit()
+
+    account = approval.account
+    user = approval.user
+    email_status, email_error, shown_password = "skipped", None, None
+    if account.created and account.temporary_password:
+        result = client_account_service.send_login_details(
+            db, user, account.username, account.temporary_password, is_new=True
+        )
+        email_status, email_error = result.status, result.error
+        if not result.sent:
+            shown_password = account.temporary_password
+
+    bill = db.get(BillingRecord, approval.bill.id)
+    assert bill is not None
+    billing_service.recompute_status(bill)
+    return ApprovePaymentResponse(
+        reservation=ReservationAdminPublic.model_validate(_get_reservation_or_404(db, reservation_id)),
+        account=AccountResult(
+            user_id=user.id,
+            username=account.username,
+            email=user.email,
+            created=account.created,
+            email_status=email_status,
+            email_error=email_error,
+            temporary_password=shown_password,
+        ),
+        amount_received=payload.amount_received,
+        total_room_payment=bill.amount_due,
+        remaining_balance=max(billing_service.remaining_balance(bill), 0),
+        payment_status=bill.status,
+    )
 
 
 @router.post("/{reservation_id}/approve", response_model=ReservationAdminPublic)

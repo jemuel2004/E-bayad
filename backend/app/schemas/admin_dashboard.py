@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +18,7 @@ class DashboardAttentionItem(BaseModel):
 class AdminDashboardSummary(BaseModel):
     pending_reservations: int
     awaiting_proof_review: int
+    rent_payments_to_verify: int = 0
     active_clients: int
     available_rooms: int
     occupancy_rate: float = Field(description="0-100 percentage of filled capacity")

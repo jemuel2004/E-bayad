@@ -11,6 +11,7 @@ import {
   type AdminReservation,
   type ReservationDeletionCheck,
 } from "../../services/reservationService";
+import { formatDateOnly } from "../../utils/money";
 
 interface DeleteReservationModalProps {
   open: boolean;
@@ -129,7 +130,7 @@ export function DeleteReservationModal({
           <div>
             <dt className="text-slate-500">Reservation Date</dt>
             <dd className="text-slate-800">
-              {new Date(reservation.created_at).toLocaleDateString()}
+              {formatDateOnly(reservation.created_at)}
             </dd>
           </div>
           <div>

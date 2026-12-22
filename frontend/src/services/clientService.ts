@@ -8,12 +8,21 @@ export interface ClientProfile {
   monthly_rent: number | null;
   move_out_date: string | null;
   removal_reason: string | null;
+  next_payment_date: string | null;
+}
+
+export interface LoginEmailStatus {
+  status: "sent" | "failed" | "not_configured";
+  at: string;
+  error: string | null;
 }
 
 export interface ClientDetail extends AuthUser {
   username: string | null;
   profile: ClientProfile | null;
   can_delete: boolean;
+  must_change_password: boolean;
+  login_email: LoginEmailStatus | null;
 }
 
 export interface PaginatedClients {
@@ -24,9 +33,9 @@ export interface PaginatedClients {
   total_pages: number;
 }
 
-export async function listClients(page: number, pageSize = 10): Promise<PaginatedClients> {
+export async function listClients(page: number, pageSize = 10, search?: string): Promise<PaginatedClients> {
   const response = await apiClient.get<PaginatedClients>("/admin/clients", {
-    params: { page, page_size: pageSize },
+    params: { page, page_size: pageSize, search: search?.trim() || undefined },
   });
   return response.data;
 }
@@ -88,22 +97,6 @@ export async function changeClientPassword(clientId: number, newPassword: string
   });
 }
 
-export interface ResetPasswordResult {
-  client: AuthUser;
-  temporary_password: string;
-}
-
-export async function resetClientPassword(
-  clientId: number,
-  newPassword?: string
-): Promise<ResetPasswordResult> {
-  const response = await apiClient.post<ResetPasswordResult>(
-    `/admin/clients/${clientId}/reset-password`,
-    { new_password: newPassword ?? null }
-  );
-  return response.data;
-}
-
 export async function deactivateClient(clientId: number): Promise<ClientDetail> {
   const response = await apiClient.post<ClientDetail>(`/admin/clients/${clientId}/deactivate`);
   return response.data;
@@ -151,4 +144,32 @@ export async function transferClient(clientId: number, newRoomId: number): Promi
     new_room_id: newRoomId,
   });
   return response.data;
+}
+
+export interface SendLoginDetailsResult {
+  username: string;
+  email: string;
+  email_status: "sent" | "failed" | "not_configured";
+  email_error: string | null;
+  temporary_password: string | null;
+}
+
+export async function sendLoginDetails(clientId: number): Promise<SendLoginDetailsResult> {
+  const { data } = await apiClient.post<SendLoginDetailsResult>(
+    `/admin/clients/${clientId}/send-login-details`,
+    null,
+    { timeout: 45_000 },
+  );
+  return data;
+}
+
+export async function setNextPaymentDate(
+  clientId: number,
+  date: string | null,
+): Promise<{ next_payment_date: string | null }> {
+  const { data } = await apiClient.put<{ next_payment_date: string | null }>(
+    `/admin/clients/${clientId}/next-payment-date`,
+    { next_payment_date: date },
+  );
+  return data;
 }

@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { LayoutDashboard, Menu, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useBusinessName } from "../context/SiteSettingsContext";
 import { BrandLogo } from "./BrandLogo";
+import { NotificationBell } from "./notifications/NotificationBell";
 import { VisitorProfileMenu } from "./VisitorProfileMenu";
 
 const links = [
   { to: "/", label: "Home" },
-  { to: "/rooms", label: "Available Rooms" },
+  { to: "/rooms", label: "Rooms" },
+  { to: "/location", label: "Location" },
   { to: "/about", label: "About" },
   { to: "/contact", label: "Contact" },
   { to: "/ai-assistant", label: "AI Assistant" },
@@ -15,6 +18,7 @@ const links = [
 
 export function Navbar() {
   const { user } = useAuth();
+  const businessName = useBusinessName();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -34,7 +38,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-brand-100/80 bg-sand/85 backdrop-blur-md">
       <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3 sm:px-6">
-        <BrandLogo to="/" size="sm" onClick={() => setOpen(false)} />
+        <BrandLogo to="/" size="md" subtitle={businessName} onClick={() => setOpen(false)} className="min-w-0 max-w-[62vw] sm:max-w-xs" />
 
         <div className="hidden items-center gap-4 lg:gap-6 md:flex">
           {links.map((link) => (
@@ -54,6 +58,8 @@ export function Navbar() {
               Dashboard
             </NavLink>
           )}
+
+          {user && <NotificationBell />}
 
           {user ? (
             <VisitorProfileMenu />

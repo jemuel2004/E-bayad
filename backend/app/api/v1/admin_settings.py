@@ -7,7 +7,12 @@ from app.core.database import get_db
 from app.core.security import verify_password
 from app.models.credential import UserCredential
 from app.models.user import User
-from app.schemas.admin_settings import AdminProfile, LinkGoogleRequest, UnlinkGoogleRequest
+from app.schemas.admin_settings import (
+    AdminProfile,
+    AdminProfileUpdate,
+    LinkGoogleRequest,
+    UnlinkGoogleRequest,
+)
 from app.schemas.branding import BrandingOut
 from app.services import branding_service
 from app.services.audit_service import log_action
@@ -50,6 +55,25 @@ def get_my_admin_profile(
     db: Session = Depends(get_db), admin: User = Depends(require_role("admin"))
 ) -> AdminProfile:
     credential = _get_own_credential(db, admin)
+    return _to_profile(admin, credential)
+
+
+@router.patch("/me", response_model=AdminProfile)
+def update_my_admin_profile(
+    payload: AdminProfileUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> AdminProfile:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Name cannot be empty.")
+    # Resolve the credential first so a failure can't leave a half-applied change.
+    credential = _get_own_credential(db, admin)
+    admin.name = name
+    log_action(db, admin, "update_admin_profile", "user", admin.id, request)
+    db.commit()
+    db.refresh(admin)
     return _to_profile(admin, credential)
 
 

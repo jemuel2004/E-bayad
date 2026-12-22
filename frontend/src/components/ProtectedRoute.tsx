@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import type { UserRole } from "../services/authService";
 import { LoadingSpinner } from "./LoadingSpinner";
 
-export function ProtectedRoute({ role, children }: { role: UserRole; children: ReactNode }) {
+export function ProtectedRoute({ role, children }: { role?: UserRole; children: ReactNode }) {
   const { user, isLoading } = useAuth();
 
   if (isLoading) {
@@ -15,7 +15,7 @@ export function ProtectedRoute({ role, children }: { role: UserRole; children: R
     return <Navigate to="/login" replace />;
   }
 
-  if (user.role !== role) {
+  if (role && user.role !== role) {
     return <Navigate to="/login" replace />;
   }
 

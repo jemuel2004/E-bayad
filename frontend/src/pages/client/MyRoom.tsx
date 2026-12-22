@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CreditCard } from "lucide-react";
+import { ArrowRight, CreditCard, DoorOpen } from "lucide-react";
+import { PageHeader } from "../../components/PageHeader";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { EmptyState } from "../../components/EmptyState";
@@ -12,6 +13,7 @@ import {
   getDashboardSummary,
   type ClientDashboardSummary,
 } from "../../services/clientDashboardService";
+import { formatDateOnly } from "../../utils/money";
 
 function formatCurrency(amount: number): string {
   return `₱${amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
@@ -57,8 +59,7 @@ export function MyRoom() {
   return (
     <div className="mx-auto max-w-3xl">
       <FadeIn>
-        <h1 className="font-display text-2xl font-bold text-ink">My Room</h1>
-        <p className="mt-1 text-sm text-slate-500">Your assigned space and rental details.</p>
+        <PageHeader icon={DoorOpen} title="My Room" description="Your assigned space and rental details." className="mb-0" />
       </FadeIn>
 
       <FadeIn delay={80} className="mt-6 overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-sm">
@@ -69,7 +70,7 @@ export function MyRoom() {
               <h2 className="font-display text-xl font-bold text-ink">Room {room.room_number}</h2>
               <p className="text-slate-500">{room.type}</p>
             </div>
-            <StatusBadge status={room.status} />
+            <StatusBadge status={room.occupancy?.display_status ?? room.status} />
           </div>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-3">
@@ -123,7 +124,7 @@ export function MyRoom() {
                 <CreditCard size={16} /> View payments
               </Button>
             </Link>
-            <Link to="/client/profile">
+            <Link to="/client/settings/profile">
               <Button variant="secondary">
                 Profile <ArrowRight size={14} />
               </Button>
@@ -138,7 +139,7 @@ export function MyRoom() {
             <p className="text-sm text-amber-900">
               Next payment due{" "}
               <span className="font-semibold">
-                {new Date(summary.next_payment_due_date).toLocaleDateString()}
+                {formatDateOnly(summary.next_payment_due_date)}
               </span>
               .{" "}
               <Link to="/client/payments" className="font-semibold underline">

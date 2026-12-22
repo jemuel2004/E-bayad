@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../Button";
 import { Modal } from "../Modal";
 import { recordPayment } from "../../services/paymentService";
+import { formatPeso, localTodayIso, toCentavos } from "../../utils/money";
 
 interface RecordPaymentModalProps {
   open: boolean;
@@ -12,7 +13,7 @@ interface RecordPaymentModalProps {
   onRecorded: () => void;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = localTodayIso;
 
 export function RecordPaymentModal({
   open,
@@ -60,7 +61,9 @@ export function RecordPaymentModal({
         ? "Payment amount is required."
         : !Number.isFinite(amountNumber) || amountNumber <= 0
           ? "Enter a valid amount greater than zero."
-          : undefined;
+          : remainingBalance !== null && toCentavos(trimmed) > toCentavos(remainingBalance)
+            ? `That's more than what's left on this bill (${formatPeso(remainingBalance)}).`
+            : undefined;
     const dateError = paymentDate === "" ? "Payment date is required." : undefined;
 
     if (amountError || dateError) {
@@ -107,7 +110,7 @@ export function RecordPaymentModal({
       <form id="record-payment-form" onSubmit={handleSubmit} className="space-y-4">
         {remainingBalance && (
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-            Remaining balance: <span className="font-medium text-slate-800">₱{remainingBalance}</span>
+            Remaining balance: <span className="font-medium text-slate-800">{formatPeso(remainingBalance)}</span>
           </p>
         )}
 

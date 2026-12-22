@@ -1,14 +1,15 @@
 import { isAxiosError } from "axios";
-import { Archive, ArchiveRestore, Eye, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, DoorOpen, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PageHeader } from "../../components/PageHeader";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { FadeIn } from "../../components/FadeIn";
-import { InlineActionBar, type RowAction } from "../../components/InlineActionBar";
-import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { Pagination } from "../../components/Pagination";
+import { ActionButton, MoreMenu, RowActions, type MenuEntry } from "../../components/ui/RowActions";
+import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { DeleteRoomModal } from "../../components/rooms/DeleteRoomModal";
 import { OccupancyBar } from "../../components/rooms/OccupancyBar";
 import { RoomFormModal } from "../../components/rooms/RoomFormModal";
@@ -27,6 +28,9 @@ import {
   type RoomDisplayStatus,
   type RoomFormData,
 } from "../../services/roomService";
+import { useToast } from "../../context/ToastContext";
+import { useRowEffects } from "../../hooks/useRowEffects";
+import { TableSkeleton } from "../../components/ui/TableSkeleton";
 
 const PAGE_SIZE = 10;
 
@@ -47,6 +51,8 @@ export function RoomManagement() {
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const toast = useToast();
+  const rows = useRowEffects<number>();
 
   const [statusFilter, setStatusFilter] = useState<RoomDisplayStatus | "all">("all");
   const [searchInput, setSearchInput] = useState("");
@@ -90,11 +96,17 @@ export function RoomManagement() {
     loadSummary();
   }, []);
 
+  // Occupancy changes when a reservation is approved or a tenant moves out.
+  useLiveRefresh(["rooms", "clients"], () => {
+    loadRooms();
+    loadSummary();
+  });
+
   useEffect(() => {
     if (!successMessage) return;
-    const timer = setTimeout(() => setSuccessMessage(null), 4000);
-    return () => clearTimeout(timer);
-  }, [successMessage]);
+    toast.success(successMessage);
+    setSuccessMessage(null);
+  }, [successMessage, toast]);
 
   function refreshAll() {
     loadRooms();
@@ -128,17 +140,24 @@ export function RoomManagement() {
     setRooms((prev) =>
       prev ? prev.map((r) => (r.id === savedRoom.id ? savedRoom : r)) : prev
     );
+    setSuccessMessage(editingRoom ? `Room ${savedRoom.room_number} was updated.` : `Room ${savedRoom.room_number} was added.`);
     refreshAll();
+    rows.flash(savedRoom.id);
   }
 
   function handleRoomDeleted() {
     const roomNumber = deletingRoom?.room_number;
-    refreshAll();
+    const id = deletingRoom?.id;
     setSuccessMessage(`Room ${roomNumber} was deleted successfully.`);
+    void (id ? rows.leave(id) : Promise.resolve()).then(() => {
+      refreshAll();
+      rows.settle();
+    });
   }
 
   function handleRoomArchived() {
     const roomNumber = deletingRoom?.room_number;
+    if (deletingRoom) rows.flash(deletingRoom.id);
     refreshAll();
     setSuccessMessage(`Room ${roomNumber} was archived and hidden from public availability.`);
   }
@@ -150,6 +169,7 @@ export function RoomManagement() {
     try {
       await archiveRoom(archiveTarget.id);
       setSuccessMessage(`Room ${archiveTarget.room_number} was archived and hidden from public availability.`);
+      rows.flash(archiveTarget.id);
       setArchiveTarget(null);
       refreshAll();
     } catch (err) {
@@ -166,6 +186,7 @@ export function RoomManagement() {
       await reactivateRoom(room.id);
       setSuccessMessage(`Room ${room.room_number} is available again.`);
       refreshAll();
+      rows.flash(room.id);
     } catch {
       setError("Could not reactivate this room.");
     } finally {
@@ -173,90 +194,105 @@ export function RoomManagement() {
     }
   }
 
-  function actionsFor(room: AdminRoom): RowAction[] {
+  function renderActions(room: AdminRoom) {
     const isRowProcessing = processingRoomId === room.id;
-    const actions: RowAction[] = [
+    const entries: MenuEntry[] = [
+      { label: "Edit room", icon: Pencil, disabled: isRowProcessing, onClick: () => openEditForm(room) },
+      "divider",
+      room.status === "archived"
+        ? {
+            label: "Reactivate room",
+            icon: ArchiveRestore,
+            disabled: isRowProcessing,
+            onClick: () => handleReactivate(room),
+          }
+        : {
+            label: "Archive room",
+            icon: Archive,
+            hint: "Hide it from the public site; nothing is deleted",
+            disabled: isRowProcessing,
+            onClick: () => {
+              setArchiveError(null);
+              setArchiveTarget(room);
+            },
+          },
       {
-        label: "View Occupants",
-        icon: Eye,
+        label: "Delete room",
+        icon: Trash2,
+        danger: true,
         disabled: isRowProcessing,
-        onClick: () => setOccupantsRoomId(room.id),
+        onClick: () => setDeletingRoom(room),
       },
-      { label: "Edit Room", icon: Pencil, disabled: isRowProcessing, onClick: () => openEditForm(room) },
     ];
-    if (room.status === "archived") {
-      actions.push({
-        label: "Reactivate Room",
-        icon: ArchiveRestore,
-        disabled: isRowProcessing,
-        onClick: () => handleReactivate(room),
-      });
-    } else {
-      actions.push({
-        label: "Archive Room",
-        icon: Archive,
-        variant: "warning",
-        disabled: isRowProcessing,
-        onClick: () => {
-          setArchiveError(null);
-          setArchiveTarget(room);
-        },
-      });
-    }
-    actions.push({
-      label: "Delete Room",
-      icon: Trash2,
-      variant: "danger",
-      disabled: isRowProcessing,
-      onClick: () => setDeletingRoom(room),
-    });
-    return actions;
+    return (
+      <RowActions>
+        <ActionButton disabled={isRowProcessing} onClick={() => setOccupantsRoomId(room.id)}>
+          Occupants
+        </ActionButton>
+        <MoreMenu entries={entries} ariaLabel={`More actions for Room ${room.room_number}`} />
+      </RowActions>
+    );
   }
 
   return (
     <FadeIn>
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">Room Management</h1>
-        <Button onClick={openCreateForm}>Add Room</Button>
-      </div>
+      <PageHeader
+        icon={DoorOpen}
+        title="Rooms"
+        description="Listings, photos, prices and who lives where."
+        actions={<Button onClick={openCreateForm}>Add Room</Button>}
+      />
 
+      {/* One summary instead of seven cards: room counts live on the filter chips below. */}
       {summary && (
-        <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Total Rooms</p>
-            <p className="mt-1 text-lg font-semibold text-slate-800">{summary.total_rooms}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Available</p>
-            <p className="mt-1 text-lg font-semibold text-emerald-700">{summary.available_rooms}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Partially Occupied</p>
-            <p className="mt-1 text-lg font-semibold text-sky-700">{summary.partially_occupied_rooms}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Full</p>
-            <p className="mt-1 text-lg font-semibold text-red-700">{summary.full_rooms}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Total Capacity</p>
-            <p className="mt-1 text-lg font-semibold text-slate-800">{summary.total_capacity}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Current Occupants</p>
-            <p className="mt-1 text-lg font-semibold text-slate-800">{summary.current_occupants}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-slate-500">Remaining Slots</p>
-            <p className="mt-1 text-lg font-semibold text-slate-800">{summary.remaining_slots}</p>
-          </Card>
-        </div>
+        <Card className="mb-5 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-8">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm font-medium text-slate-500">Beds taken</p>
+              <p className="text-sm font-semibold text-slate-700">
+                {summary.total_capacity ? Math.round((summary.current_occupants / summary.total_capacity) * 100) : 0}%
+              </p>
+            </div>
+            <p className="mt-1 font-display text-2xl font-bold text-ink">
+              {summary.current_occupants}
+              <span className="text-base font-semibold text-slate-400"> / {summary.total_capacity}</span>
+            </p>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700 transition-[width] duration-700 ease-out"
+                style={{ width: `${summary.total_capacity ? Math.min(100, (summary.current_occupants / summary.total_capacity) * 100) : 0}%` }}
+              />
+            </div>
+          </div>
+          <div className="flex gap-6 sm:border-l sm:border-slate-100 sm:pl-8">
+            <div>
+              <p className="text-sm font-medium text-slate-500">Open slots</p>
+              <p className={`mt-1 font-display text-2xl font-bold ${summary.remaining_slots ? "text-emerald-700" : "text-ink"}`}>{summary.remaining_slots}</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-slate-500">Rooms</p>
+              <p className="mt-1 font-display text-2xl font-bold text-ink">{summary.total_rooms}</p>
+            </div>
+          </div>
+        </Card>
       )}
 
       <Card className="mb-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          {STATUS_FILTERS.map((f) => (
+          {STATUS_FILTERS.map((f) => {
+            const count = summary
+              ? {
+                  all: summary.total_rooms,
+                  available: summary.available_rooms,
+                  partially_occupied: summary.partially_occupied_rooms,
+                  full: summary.full_rooms,
+                  reserved: summary.reserved_rooms,
+                  inactive: summary.inactive_rooms,
+                  archived: summary.archived_rooms,
+                }[f.value]
+              : undefined;
+            return (
             <button
               key={f.value}
               type="button"
@@ -264,15 +300,25 @@ export function RoomManagement() {
                 setStatusFilter(f.value);
                 setPage(1);
               }}
-              className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
                 statusFilter === f.value
                   ? "bg-brand-600 text-white"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
             >
               {f.label}
+              {count !== undefined && count > 0 && (
+                <span
+                  className={`min-w-5 rounded-full px-1.5 text-xs font-bold leading-5 ${
+                    statusFilter === f.value ? "bg-white/25 text-white" : "bg-white text-slate-700"
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
             </button>
-          ))}
+            );
+          })}
         </div>
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <input
@@ -294,7 +340,7 @@ export function RoomManagement() {
         <EmptyState title="Unable to load rooms" description="Please try again shortly." />
       )}
 
-      {!error && rooms === null && <LoadingSpinner label="Loading rooms..." />}
+      {!error && rooms === null && <TableSkeleton label="Loading rooms…" />}
 
       {!error && rooms !== null && rooms.length === 0 && (
         <EmptyState
@@ -320,8 +366,8 @@ export function RoomManagement() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rooms.map((room) => (
-                  <tr key={room.id} className="transition-colors hover:bg-slate-50">
+                {rooms.map((room, index) => (
+                  <tr key={room.id} className={`transition-colors hover:bg-slate-50 ${rows.rowProps(room.id, index).className}`} style={rows.rowProps(room.id, index).style}>
                     <td className="px-4 py-3">
                       <RoomPhoto room={room} className="h-12 w-12 rounded-lg border border-slate-200" />
                     </td>
@@ -337,10 +383,7 @@ export function RoomManagement() {
                       <StatusBadge status={room.occupancy.display_status} />
                     </td>
                     <td className="px-4 py-3">
-                      <InlineActionBar
-                        ariaLabel={`Actions for Room ${room.room_number}`}
-                        actions={actionsFor(room)}
-                      />
+                      {renderActions(room)}
                     </td>
                   </tr>
                 ))}

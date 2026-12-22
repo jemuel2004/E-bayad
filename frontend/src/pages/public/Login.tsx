@@ -1,6 +1,6 @@
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google";
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { BrandLogo } from "../../components/BrandLogo";
@@ -15,7 +15,7 @@ interface LocationState {
 type Tab = "visitor" | "credentials";
 
 export function Login() {
-  const { loginWithGoogleToken, loginWithCredentials } = useAuth();
+  const { user, isLoading, loginWithGoogleToken, loginWithCredentials } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [tab, setTab] = useState<Tab>("visitor");
@@ -67,6 +67,19 @@ export function Login() {
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  // Already signed in (e.g. opened /login from a bookmark): go where they belong.
+  if (!isLoading && user) {
+    const from = (location.state as LocationState | null)?.from;
+    const target = user.must_change_password
+      ? "/change-password"
+      : user.role === "admin"
+        ? "/admin"
+        : user.role === "client"
+          ? "/client"
+          : from ?? "/rooms";
+    return <Navigate to={target} replace />;
   }
 
   return (

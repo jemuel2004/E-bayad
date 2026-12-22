@@ -12,6 +12,7 @@ from app.models.user import User, UserStatus
 from app.schemas.occupancy import OccupancySummaryCards, RoomOccupancySummary, RoomOccupant
 from app.services import billing_service
 from app.services.audit_service import log_action
+from app.services.notification_service import create_notification
 
 # Central source of truth for "how many people actually occupy a room right
 # now": an active (non-deactivated) User whose ClientProfile is assigned to
@@ -220,6 +221,16 @@ def transfer_client(
         request,
         extra={"from_room_id": old_room_id, "to_room_id": new_room_id},
     )
+    new_room = db.get(Room, new_room_id)
+    if new_room is not None:
+        create_notification(
+            db,
+            client_profile.user_id,
+            f"You have been moved to Room {new_room.room_number}. "
+            "Open My Room to see the details.",
+            "room_transfer",
+            link="/client/room",
+        )
 
 
 def checkout_client(
@@ -266,4 +277,12 @@ def checkout_client(
             "reason": reason,
             "move_out_date": str(client_profile.move_out_date),
         },
+    )
+    create_notification(
+        db,
+        client_profile.user_id,
+        f"Your checkout was recorded (move-out date: {client_profile.move_out_date:%B %d, %Y}). "
+        "Your payment history stays available in your account.",
+        "checkout",
+        link="/client/payments?tab=history",
     )

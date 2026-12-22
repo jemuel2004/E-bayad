@@ -2,7 +2,9 @@ import { isAxiosError } from "axios";
 import { useEffect, useState } from "react";
 import { Button } from "../Button";
 import { Modal } from "../Modal";
-import { submitDownPayment, type Reservation } from "../../services/reservationService";
+import { getDownPaymentAmount, submitDownPayment, type Reservation } from "../../services/reservationService";
+import { AmountPaidField } from "./AmountPaidField";
+import { amountPaidError } from "./amountPaid";
 import { PaymentProofField } from "./PaymentProofField";
 
 interface ResubmitProofModalProps {
@@ -21,6 +23,9 @@ interface ResubmitProofModalProps {
  */
 export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: ResubmitProofModalProps) {
   const [method, setMethod] = useState("");
+  const [amountPaid, setAmountPaid] = useState("");
+  const [minimum, setMinimum] = useState<number | null>(null);
+  const [showAmountErrors, setShowAmountErrors] = useState(false);
   const [referenceNumber, setReferenceNumber] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
@@ -30,6 +35,10 @@ export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: 
 
   useEffect(() => {
     if (open) {
+      // Start from what they said they sent last time.
+      setAmountPaid(reservation?.down_payment?.amount ? String(Number(reservation.down_payment.amount)) : "");
+      setShowAmountErrors(false);
+      getDownPaymentAmount().then(setMinimum).catch(() => setMinimum(null));
       setMethod("");
       setReferenceNumber("");
       setProofFile(null);
@@ -37,6 +46,8 @@ export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: 
       setProofError(null);
       setError(null);
     }
+    // Reset only when the dialog opens for a reservation, not on every re-render of it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, reservation?.id]);
 
   useEffect(() => {
@@ -62,6 +73,10 @@ export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!reservation) return;
+    if (amountPaidError(amountPaid, reservation.room?.price ?? null)) {
+      setShowAmountErrors(true);
+      return;
+    }
     if (!proofFile) {
       setError("Please upload your payment proof before submitting your reservation.");
       return;
@@ -70,6 +85,7 @@ export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: 
     setIsSubmitting(true);
     try {
       await submitDownPayment(reservation.id, {
+        amount: amountPaid.trim(),
         method: method || undefined,
         referenceNumber: referenceNumber || undefined,
         file: proofFile,
@@ -108,6 +124,13 @@ export function ResubmitProofModal({ open, reservation, onClose, onSubmitted }: 
             Your previous proof was rejected: {reservation.down_payment.proof_rejection_reason}
           </p>
         )}
+        <AmountPaidField
+          value={amountPaid}
+          onChange={setAmountPaid}
+          minimum={minimum}
+          maximum={reservation.room?.price ?? null}
+          showErrors={showAmountErrors}
+        />
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-slate-700">Payment Method</span>
           <input

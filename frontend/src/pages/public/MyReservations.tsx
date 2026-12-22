@@ -8,13 +8,14 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
 import { ResubmitProofModal } from "../../components/reservations/ResubmitProofModal";
 import { listMyReservations, type Reservation } from "../../services/reservationService";
+import { formatDateOnly } from "../../utils/money";
 
 function formatCurrency(value: string): string {
   return `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 }
 
 export function MyReservations() {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
   const [reservations, setReservations] = useState<Reservation[] | null>(null);
   const [error, setError] = useState(false);
   const [resubmitTarget, setResubmitTarget] = useState<Reservation | null>(null);
@@ -31,8 +32,13 @@ export function MyReservations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // Wait for the session to be restored (e.g. after a page refresh) before
+  // deciding that someone isn't signed in.
+  if (isLoading) {
+    return <LoadingSpinner label="Loading your reservations..." />;
+  }
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: "/my-reservations" }} />;
   }
 
   if (error) {
@@ -68,7 +74,7 @@ export function MyReservations() {
                     : "Room no longer linked"}
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
-                  Move-in: {reservation.move_in_date ?? "not specified"}
+                  Move-in: {reservation.move_in_date ? formatDateOnly(reservation.move_in_date) : "not specified"}
                 </p>
                 {reservation.notes && (
                   <p className="mt-1 text-sm text-slate-500">{reservation.notes}</p>
@@ -78,11 +84,17 @@ export function MyReservations() {
             </div>
 
             {reservation.down_payment && (
-              <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-3 text-sm">
+              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-sm">
                 <span className="text-slate-500">Down payment:</span>
                 <span className="text-slate-700">
-                  {formatCurrency(reservation.down_payment.amount)}
+                  {formatCurrency(reservation.down_payment.amount)} sent
                 </span>
+                {reservation.down_payment.recorded_amount &&
+                  Number(reservation.down_payment.recorded_amount) !== Number(reservation.down_payment.amount) && (
+                    <span className="text-slate-500">
+                      · received {formatCurrency(reservation.down_payment.recorded_amount)}
+                    </span>
+                  )}
                 <StatusBadge status={reservation.down_payment.status} />
               </div>
             )}

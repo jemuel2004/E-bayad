@@ -9,7 +9,11 @@ import {
   submitDownPayment,
 } from "../../services/reservationService";
 import type { Room } from "../../services/roomService";
+import { AmountPaidField } from "./AmountPaidField";
+import { amountPaidError } from "./amountPaid";
 import { PaymentProofField } from "./PaymentProofField";
+import { PaymentChannels } from "../payments/PaymentChannels";
+import { formatPeso, localTodayIso } from "../../utils/money";
 
 type Step = "form" | "payment" | "success";
 
@@ -19,7 +23,7 @@ interface ReservationModalProps {
   onClose: () => void;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = localTodayIso;
 
 export function ReservationModal({ open, room, onClose }: ReservationModalProps) {
   const [step, setStep] = useState<Step>("form");
@@ -28,6 +32,8 @@ export function ReservationModal({ open, room, onClose }: ReservationModalProps)
   const [reservationId, setReservationId] = useState<number | null>(null);
 
   const [downPaymentAmount, setDownPaymentAmount] = useState<number | null>(null);
+  const [amountPaid, setAmountPaid] = useState("");
+  const [showAmountErrors, setShowAmountErrors] = useState(false);
   const [method, setMethod] = useState("");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -49,7 +55,15 @@ export function ReservationModal({ open, room, onClose }: ReservationModalProps)
       setProofPreviewUrl(null);
       setProofError(null);
       setError(null);
-      getDownPaymentAmount().then(setDownPaymentAmount).catch(() => setDownPaymentAmount(400));
+      setAmountPaid("");
+      setShowAmountErrors(false);
+      // The minimum comes from Settings - no amount is assumed if it can't load.
+      getDownPaymentAmount()
+        .then((amount) => {
+          setDownPaymentAmount(amount);
+          setAmountPaid((current) => current || (amount > 0 ? String(Number(amount)) : ""));
+        })
+        .catch(() => setDownPaymentAmount(null));
     }
   }, [open, room.id]);
 
@@ -96,6 +110,10 @@ export function ReservationModal({ open, room, onClose }: ReservationModalProps)
   async function handleSubmitPayment(event: React.FormEvent) {
     event.preventDefault();
     if (reservationId === null) return;
+    if (amountPaidError(amountPaid, room.price ?? null)) {
+      setShowAmountErrors(true);
+      return;
+    }
     if (!proofFile) {
       setError("Please upload your payment proof before submitting your reservation.");
       return;
@@ -104,6 +122,7 @@ export function ReservationModal({ open, room, onClose }: ReservationModalProps)
     setIsSubmitting(true);
     try {
       await submitDownPayment(reservationId, {
+        amount: amountPaid.trim(),
         method: method || undefined,
         referenceNumber: referenceNumber || undefined,
         file: proofFile,
@@ -194,11 +213,20 @@ export function ReservationModal({ open, room, onClose }: ReservationModalProps)
 
       {step === "payment" && (
         <form id="down-payment-form" onSubmit={handleSubmitPayment} className="space-y-4">
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            A ₱{(downPaymentAmount ?? 400).toLocaleString()} down payment is required to complete
-            your reservation request. Pay via GCash or bank transfer, then enter the details
-            below.
+          <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+            {downPaymentAmount !== null
+              ? `A down payment of at least ${formatPeso(downPaymentAmount)} completes your reservation request.`
+              : "A down payment completes your reservation request."}{" "}
+            Send it to one of the accounts below, then enter how much you sent and upload your receipt.
           </p>
+          <PaymentChannels />
+          <AmountPaidField
+            value={amountPaid}
+            onChange={setAmountPaid}
+            minimum={downPaymentAmount}
+            maximum={room.price ?? null}
+            showErrors={showAmountErrors}
+          />
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Payment Method</span>
             <input

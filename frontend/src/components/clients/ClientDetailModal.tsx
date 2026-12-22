@@ -2,6 +2,7 @@ import { Modal } from "../Modal";
 import { StatusBadge } from "../StatusBadge";
 import type { ClientDetail } from "../../services/clientService";
 import type { Room } from "../../services/roomService";
+import { formatDateOnly } from "../../utils/money";
 
 interface ClientDetailModalProps {
   open: boolean;
@@ -50,7 +51,7 @@ export function ClientDetailModal({ open, client, room, onClose }: ClientDetailM
         </div>
         <div>
           <dt className="font-medium text-slate-500">Rental Start Date</dt>
-          <dd className="mt-0.5 text-slate-800">{client.profile?.rental_start_date ?? "—"}</dd>
+          <dd className="mt-0.5 text-slate-800">{formatDateOnly(client.profile?.rental_start_date)}</dd>
         </div>
         <div>
           <dt className="font-medium text-slate-500">Monthly Rent</dt>

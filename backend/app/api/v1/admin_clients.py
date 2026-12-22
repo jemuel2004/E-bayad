@@ -2,6 +2,7 @@ import math
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -11,6 +12,7 @@ from app.core.security import hash_password
 from app.models.billing import BillingRecord, BillingStatus
 from app.models.client_profile import ClientProfile
 from app.models.credential import UserCredential
+from app.models.email_log import EmailLog
 from app.models.room import Room
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.client import (
@@ -20,19 +22,43 @@ from app.schemas.client import (
     ClientDetail,
     ClientProfilePublic,
     ClientUpdate,
+    LoginEmailStatus,
+    NextPaymentDateRequest,
+    NextPaymentDateResponse,
     PaginatedClients,
     ResetPasswordRequest,
     ResetPasswordResponse,
+    SendLoginDetailsResponse,
     TransferRoomRequest,
 )
 from app.schemas.user import UserPublic
 from app.services import client_account_service, occupancy_service
 from app.services.audit_service import log_action
+from app.services.notification_service import create_notification
 
 router = APIRouter(prefix="/admin/clients", tags=["admin-clients"])
 
 
-def _to_client_detail(client: User, can_delete: bool = True) -> ClientDetail:
+def _latest_login_emails(db: Session, user_ids: list[int]) -> dict[int, LoginEmailStatus]:
+    if not user_ids:
+        return {}
+    latest: dict[int, LoginEmailStatus] = {}
+    for row in (
+        db.query(EmailLog)
+        .filter(EmailLog.user_id.in_(user_ids), EmailLog.kind == "login_details")
+        .order_by(EmailLog.id.desc())
+        .all()
+    ):
+        if row.user_id not in latest:
+            latest[row.user_id] = LoginEmailStatus(
+                status=row.status, at=row.created_at, error=row.error
+            )
+    return latest
+
+
+def _to_client_detail(
+    client: User, can_delete: bool = True, login_email: LoginEmailStatus | None = None
+) -> ClientDetail:
     return ClientDetail(
         **UserPublic.model_validate(client).model_dump(),
         username=client.credential.username if client.credential else None,
@@ -40,6 +66,8 @@ def _to_client_detail(client: User, can_delete: bool = True) -> ClientDetail:
         if client.client_profile
         else None,
         can_delete=can_delete,
+        must_change_password=bool(client.credential and client.credential.must_change_password),
+        login_email=login_email,
     )
 
 
@@ -47,6 +75,7 @@ def _to_client_detail(client: User, can_delete: bool = True) -> ClientDetail:
 def list_clients(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=50),
+    search: str | None = Query(None, max_length=100),
     db: Session = Depends(get_db),
     _admin: User = Depends(require_role("admin")),
 ) -> PaginatedClients:
@@ -55,14 +84,31 @@ def list_clients(
         .options(selectinload(User.client_profile), selectinload(User.credential))
         .filter(User.role == UserRole.client)
     )
+    term = (search or "").strip()
+    if term:
+        # Escape LIKE wildcards so "50%" or "a_b" match literally.
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        query = query.outerjoin(UserCredential, UserCredential.user_id == User.id).filter(
+            or_(
+                User.name.ilike(like, escape="\\"),
+                User.email.ilike(like, escape="\\"),
+                UserCredential.username.ilike(like, escape="\\"),
+            )
+        )
     total = query.count()
     clients = (
         query.order_by(User.name).offset((page - 1) * page_size).limit(page_size).all()
     )
+    emails = _latest_login_emails(db, [c.id for c in clients])
 
     return PaginatedClients(
         items=[
-            _to_client_detail(c, can_delete=not client_account_service.has_related_records(db, c))
+            _to_client_detail(
+                c,
+                can_delete=not client_account_service.has_related_records(db, c),
+                login_email=emails.get(c.id),
+            )
             for c in clients
         ],
         total=total,
@@ -245,6 +291,75 @@ def reset_client_password(
     db.commit()
     db.refresh(client)
     return ResetPasswordResponse(client=UserPublic.model_validate(client), temporary_password=temp_password)
+
+
+@router.post("/{client_id}/send-login-details", response_model=SendLoginDetailsResponse)
+def send_login_details(
+    client_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> SendLoginDetailsResponse:
+    """Issues a fresh temporary password and emails it with the username
+    (e.g. the first email failed, or the client forgot their password). The
+    old password stops working; the client must change the new one at
+    their next sign-in. No new account is ever created here."""
+    client = client_account_service.get_client_or_404(db, client_id)
+    credential = client_account_service.get_credential_or_404(db, client)
+    temporary_password = client_account_service.reset_password(db, admin, client, None, request)
+    db.commit()
+
+    result = client_account_service.send_login_details(
+        db, client, credential.username, temporary_password, is_new=False
+    )
+    return SendLoginDetailsResponse(
+        username=credential.username,
+        email=client.email,
+        email_status=result.status,
+        email_error=result.error,
+        temporary_password=None if result.sent else temporary_password,
+    )
+
+
+@router.put("/{client_id}/next-payment-date", response_model=NextPaymentDateResponse)
+def set_next_payment_date(
+    client_id: int,
+    payload: NextPaymentDateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_role("admin")),
+) -> NextPaymentDateResponse:
+    client = client_account_service.get_client_or_404(db, client_id)
+    profile = db.query(ClientProfile).filter(ClientProfile.user_id == client.id).one_or_none()
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This client has no rental profile yet.")
+    new_date = payload.next_payment_date
+    if new_date is not None and new_date < date.today():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick today or a future date.")
+    if profile.next_payment_date == new_date:
+        return NextPaymentDateResponse(next_payment_date=new_date)
+
+    profile.next_payment_date = new_date
+    log_action(
+        db,
+        admin,
+        "set_next_payment_date",
+        "user",
+        client.id,
+        request,
+        extra={"next_payment_date": str(new_date) if new_date else None},
+    )
+    create_notification(
+        db,
+        client.id,
+        f"Your next payment date is {new_date:%A, %B %d, %Y}."
+        if new_date
+        else "Your next payment date was cleared. The admin will set a new one.",
+        "payment_schedule",
+        link="/client",
+    )
+    db.commit()
+    return NextPaymentDateResponse(next_payment_date=new_date)
 
 
 @router.post("/{client_id}/deactivate", response_model=ClientDetail)

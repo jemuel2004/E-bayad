@@ -56,6 +56,15 @@ class BillingRecord(Base, TimestampMixin):
     status: Mapped[BillingStatus] = mapped_column(
         Enum(BillingStatus), default=BillingStatus.unpaid, index=True
     )
+    # Set once the background job has sent the "due soon" reminder / the
+    # "now overdue" notice, so each is sent at most once per bill no matter
+    # how often the job runs.
+    due_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    overdue_notice_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     client_profile: Mapped["ClientProfile"] = relationship()
     room: Mapped["Room | None"] = relationship()
@@ -92,7 +101,44 @@ class PaymentTransaction(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     reversal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How the money came in: down_payment (approved reservation), online
+    # (verified GCash/Maya/bank proof), manual (recorded by the Admin) or
+    # mark_paid. Only used for labels in the payment history.
+    source: Mapped[str] = mapped_column(String(30), default="manual", server_default="manual")
 
     billing_record: Mapped["BillingRecord"] = relationship(back_populates="transactions")
     recorded_by: Mapped["User"] = relationship(foreign_keys=[recorded_by_user_id])
     reversed_by: Mapped["User | None"] = relationship(foreign_keys=[reversed_by_user_id])
+    edits: Mapped[list["PaymentTransactionEdit"]] = relationship(
+        back_populates="transaction",
+        order_by="PaymentTransactionEdit.id",
+        cascade="all, delete-orphan",
+    )
+
+
+class PaymentTransactionEdit(Base, TimestampMixin):
+    """Every correction an Admin makes to a recorded payment (amount, date,
+    method or reference), with who, when and why. Edits never silently
+    overwrite history: the old values stay here."""
+
+    __tablename__ = "payment_transaction_edits"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_transactions.id", ondelete="CASCADE"), index=True
+    )
+    edited_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    old_amount: Mapped[float] = mapped_column(Numeric(10, 2))
+    new_amount: Mapped[float] = mapped_column(Numeric(10, 2))
+    old_payment_date: Mapped[date] = mapped_column(Date)
+    new_payment_date: Mapped[date] = mapped_column(Date)
+    old_method: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    new_method: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    old_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    new_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reason: Mapped[str] = mapped_column(Text)
+
+    transaction: Mapped["PaymentTransaction"] = relationship(back_populates="edits")
+    edited_by: Mapped["User | None"] = relationship(foreign_keys=[edited_by_user_id])

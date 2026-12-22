@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,12 +35,22 @@ class ClientProfilePublic(BaseModel):
     monthly_rent: float | None
     move_out_date: date | None = None
     removal_reason: str | None = None
+    next_payment_date: date | None = None
+
+
+class LoginEmailStatus(BaseModel):
+    status: str  # sent | failed | not_configured
+    at: datetime
+    error: str | None = None
 
 
 class ClientDetail(UserPublic):
     username: str | None = None
     profile: ClientProfilePublic | None = None
     can_delete: bool = True
+    must_change_password: bool = False
+    # The latest attempt to email this client their login details.
+    login_email: LoginEmailStatus | None = None
 
 
 class PaginatedClients(BaseModel):
@@ -88,3 +98,20 @@ class CheckoutClientRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=100)
     notes: str | None = Field(default=None, max_length=500)
     move_out_date: date | None = None
+
+
+class SendLoginDetailsResponse(BaseModel):
+    username: str
+    email: str
+    email_status: str
+    email_error: str | None = None
+    # Only when the details could not be emailed - shown to the Admin once.
+    temporary_password: str | None = None
+
+
+class NextPaymentDateRequest(BaseModel):
+    next_payment_date: date | None = None
+
+
+class NextPaymentDateResponse(BaseModel):
+    next_payment_date: date | None
